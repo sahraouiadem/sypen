@@ -34,8 +34,8 @@ S.append(box(f"<b>Result.</b> Macro F1 goes from <b>{B['macro_f1']:.3f}</b> over
 S.append(Paragraph("1. Why merge", s_h))
 S.append(Paragraph("The four types, <font name='M'>" + "</font>, <font name='M'>".join(MEMBERS) + "</font>, share one physical "
                    "symptom, the meter's reading is off, and one human action, recalibrate or replace the meter. Telling "
-                   "a drift from a bias from noise changes nothing for the person sent to the pole, and the four types score very "
-                   "differently (F1 from 0.28 to 0.84, section 3). Reporting them as one type keeps the "
+                   "a drift from a bias from noise changes nothing for the person sent to the pole, and the model tells them apart only weakly "
+                   "(the reason given in <font name='M'>services/.../detector/merge.py</font>; their own F1 runs from 0.28 to 0.84, section 3). Reporting them as one type keeps the "
                    "information that matters and stops scoring a distinction no one acts on.", s_b))
 S.append(Paragraph("2. How the merge is done", s_h))
 S.append(Paragraph(A["merge_method"][0].upper() + A["merge_method"][1:].replace("`", "").replace("&", "&amp;") + " The model weights are untouched.", s_b))
