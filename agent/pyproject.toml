@@ -10,6 +10,7 @@ dependencies = ["energymind-contracts>=2.0.0", "pydantic>=2.7", "pydantic-settin
 [project.optional-dependencies]
 dev = ["pytest>=8", "hypothesis>=6"]
 postgres = ["langgraph-checkpoint-postgres", "psycopg[binary,pool]"]
+noosphere = ["energymind-knowledge", "cryptography>=42", "psycopg[binary]>=3.2"]   # secure cards (EM_NOOSPHERE_DSN)
 
 [build-system]
 requires = ["setuptools>=68"]

@@ -110,3 +110,17 @@ def test_a_v4_stack_reads_the_v4_calibration_and_detector_audit(stack, tmp_path,
     env = _env(stack, tmp_path)
     assert Path(env["EM_CALIBRATION_DIR"]).name == "calibration-v4"
     assert Path(env["EM_DETECTOR_AUDIT"]).parent.name == "bundle_v4"
+
+
+def test_the_vault_is_on_only_when_postgres_is_configured_and_never_falls_back(stack, tmp_path, monkeypatch):
+    monkeypatch.delenv("EM_NOOSPHERE_DSN", raising=False)
+    monkeypatch.setattr(stack, "source_paths", lambda: ("calib", "audit", "results"))
+    monkeypatch.setattr(stack, "root_env", lambda: {})
+    for k in ("POSTGRES_DSN", "POSTGRES_PASSWORD", "QDRANT_URL"):
+        monkeypatch.delenv(k, raising=False)
+    assert "EM_NOOSPHERE_DSN" not in _env(stack, tmp_path)               # no Postgres configured: card sharing is off
+    monkeypatch.setattr(stack, "root_env", lambda: {"POSTGRES_PASSWORD": "p@ss/w", "QDRANT_URL": "http://q:6333"})
+    env = _env(stack, tmp_path)
+    assert env["EM_NOOSPHERE_DSN"] == "postgresql://energymind:p%40ss%2Fw@127.0.0.1:5432/energymind"
+    assert env["EM_QDRANT_URL"] == "http://q:6333"
+    assert env["EM_CLIENT_API_KEY"] and env["EM_TECH_MANAGER_API_KEY"]    # the new roles get stack keys

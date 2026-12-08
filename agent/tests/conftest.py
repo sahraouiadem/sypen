@@ -3,8 +3,16 @@ connections and databases, so a full suite never exhausts the server's connectio
 from __future__ import annotations
 
 import os
+import sys
+from pathlib import Path
 
 import pytest
+
+# the knowledge package (sealed cards) and the contracts from THIS checkout, whatever an editable install points at
+for _pkg in ("contracts", "knowledge"):
+    _p = str(Path(__file__).resolve().parents[2] / _pkg)
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
 
 @pytest.fixture(autouse=True)

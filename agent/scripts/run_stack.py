@@ -19,6 +19,7 @@ import signal
 import subprocess
 import sys
 import time
+import urllib.parse
 from pathlib import Path
 
 import httpx
@@ -31,7 +32,7 @@ APY = Path(sys.executable)
 STACK_ENV = AGENT / ".stack.env"
 
 KEYS = ["SCOPE_SECRET", "DETECTOR_KEY", "APPROVALS_KEY", "OPS_KEY", "ADMIN_KEY", "CURATION_KEY", "REVIEWER_KEY",
-        "OPERATOR_KEY", "BENCH_KEY", "TESTBENCH_KEY", "INSPECTOR_KEY"]
+        "OPERATOR_KEY", "BENCH_KEY", "TESTBENCH_KEY", "INSPECTOR_KEY", "CLIENT_KEY", "TECH_MANAGER_KEY"]
 
 
 def secrets_file() -> dict[str, str]:
@@ -65,6 +66,21 @@ def knowledge_env() -> dict[str, str]:
     """NEO4J_* and QDRANT_URL when .env (or the shell) configures them; empty = the stand-ins serve context and cases."""
     e = {**root_env(), **{k: v for k, v in os.environ.items() if k.startswith(("NEO4J_", "QDRANT_"))}}
     return {k: e[k] for k in ("NEO4J_URI", "NEO4J_USER", "NEO4J_PASSWORD", "QDRANT_URL") if e.get(k)}
+
+
+def noosphere_env() -> dict[str, str]:
+    """Secure Noosphere cards need the compose PostgreSQL: on when .env (or the shell) holds POSTGRES_DSN or
+    POSTGRES_PASSWORD, off otherwise (the security routes then say the vault is not configured). Never a fallback:
+    with it on and the database down, the agent refuses to start."""
+    if os.environ.get("EM_NOOSPHERE_DSN"):
+        return {}
+    e = {**root_env(), **{k: v for k, v in os.environ.items() if k.startswith(("POSTGRES_", "QDRANT_"))}}
+    dsn = e.get("POSTGRES_DSN") or (
+        f"postgresql://energymind:{urllib.parse.quote(e['POSTGRES_PASSWORD'], safe='')}@127.0.0.1:5432/energymind"
+        if e.get("POSTGRES_PASSWORD") else "")
+    if not dsn:
+        return {}
+    return {"EM_NOOSPHERE_DSN": dsn, **({"EM_QDRANT_URL": e["QDRANT_URL"]} if e.get("QDRANT_URL") else {})}
 
 
 def ports() -> dict[str, int]:
@@ -161,6 +177,7 @@ def env_for(s: dict[str, str], p: dict[str, int], state: Path) -> dict[str, dict
                   "EM_TESTBENCH": "true", "EM_TESTBENCH_API_KEY": s["TESTBENCH_KEY"], "EM_BENCH_URL": url["bench"],
                   "EM_BENCH_API_KEY": s["BENCH_KEY"], "EM_SERVICES_ADMIN_KEY": s["ADMIN_KEY"],
                   "EM_TESTBENCH_OPERATOR_KEY": s["OPERATOR_KEY"], "EM_OPERATOR_API_KEY": s["OPERATOR_KEY"], "EM_PORT": str(p["agent"]),
+                  "EM_CLIENT_API_KEY": s["CLIENT_KEY"], "EM_TECH_MANAGER_API_KEY": s["TECH_MANAGER_KEY"], **noosphere_env(),
                   "EM_MAINTENANCE_INTERVAL_S": "5", "EM_REPLAY_URL": url["replay"],
                   "EM_REPLAY_ADMIN_KEY": s["ADMIN_KEY"], **graph_urls, **watch_env(),
                   "EM_DETECTOR_AUDIT": audit_file, "EM_DETECTOR_RESULTS": detector_results,
@@ -220,6 +237,8 @@ def start(state: Path | None = None, *, quiet: bool = False) -> tuple[list[subpr
                                            "--port", str(p["graph"]), "--log-level", "warning"],
                                           cwd=SERVICES, env=envs["graph"], stdout=out, stderr=out))
             wait(f"http://127.0.0.1:{p['graph']}/healthz", "graph")
+        if envs["agent"].get("EM_NOOSPHERE_DSN"):         # the site keys for secure cards (idempotent, git-ignored)
+            subprocess.run([str(SPY), str(ROOT / "scripts" / "keys.py")], check=True, capture_output=True, text=True)
         procs.append(subprocess.Popen([str(APY), "-m", "energymind_agent.service"], cwd=AGENT, env=envs["agent"],
                                       stdout=out, stderr=out))
         wait(f"http://127.0.0.1:{p['agent']}/healthz", "agent")
@@ -231,7 +250,7 @@ def start(state: Path | None = None, *, quiet: bool = False) -> tuple[list[subpr
             # a second agent with the LLM switched off: the "rules only" arm of the benchmark (own store)
             rules_env = {**envs["agent"], "EM_LLM_ENABLED": "false", "EM_LLM_REQUIRED": "false", "EM_TESTBENCH": "false",
                          "EM_PORT": str(p["agent"] + 1), "EM_DATA_DIR": str(state / "agent_rules"),
-                         "EM_WATCH_ENABLED": "false"}       # one watch per stack: the benchmark arm only receives verdicts
+                         "EM_WATCH_ENABLED": "false", "EM_NOOSPHERE_DSN": ""}   # one watch and one vault per stack: the benchmark arm only receives verdicts
             procs.append(subprocess.Popen([str(APY), "-m", "energymind_agent.service"], cwd=AGENT, env=rules_env,
                                           stdout=out, stderr=out))
             wait(f"http://127.0.0.1:{p['agent'] + 1}/healthz", "rules-only agent")

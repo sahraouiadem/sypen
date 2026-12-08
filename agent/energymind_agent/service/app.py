@@ -64,7 +64,7 @@ class VerdictIn(BaseModel):
 
 
 def create_app(settings: Settings, *, ports: Ports, clock=None, policy=None, llm=None,
-               config: RuntimeConfig | None = None, agent="build") -> FastAPI:
+               config: RuntimeConfig | None = None, agent="build", vault=None) -> FastAPI:
     # scope tokens travel in query strings (contract): httpx would log them with every request URL at INFO
     logging.getLogger("httpx").setLevel(logging.WARNING)
     # a setting may hold several comma-separated keys: a key is rotated by adding the new one next to the old, moving
@@ -72,7 +72,8 @@ def create_app(settings: Settings, *, ports: Ports, clock=None, policy=None, llm
     keys = [(role, k.strip()) for role, key in (
         ("detector", settings.detector_api_key), ("approvals", settings.approvals_api_key),
         ("ops", settings.ops_api_key), ("operator", settings.operator_api_key),
-        ("inspector", settings.inspector_api_key)) if key is not None
+        ("inspector", settings.inspector_api_key), ("client", settings.client_api_key),
+        ("tech_manager", settings.tech_manager_api_key)) if key is not None
         for k in key.get_secret_value().split(",") if k.strip()]
     if not keys:
         raise RuntimeError("no api key configured: refusing to start unauthenticated "
@@ -96,6 +97,16 @@ def create_app(settings: Settings, *, ports: Ports, clock=None, policy=None, llm
                       default_ttl_s=cfg.investigation.deadline_s + cfg.coordination.scope_ttl_extra_s)
     executor = SandboxExecutor(store, clock, estimates=ports.estimates, scope=scope)
     ports = dataclasses.replace(ports, execution=ports.execution or executor)
+    # secure Noosphere cards: with a vault (EM_NOOSPHERE_DSN, or one passed in), search_cases reads only sealed cards
+    # that verify for this site; without one, card sharing is off and /v1/security/* says so
+    from .security import build_vault, alert_audit
+    if vault is None:
+        vault = build_vault(settings, audit=audit, store=store, clock=clock)
+    elif getattr(vault, "on_alert", None) is None:
+        vault.on_alert = alert_audit(audit)
+    if vault is not None:
+        from ..adapters.vaulted import VaultedRetrieval
+        ports = dataclasses.replace(ports, retrieval=VaultedRetrieval(vault, clock, ttl_s=settings.noosphere_certificate_ttl_s))
     coordinator = LocalIncidentCoordinator(store, clock, scope, policy, config=cfg, grid=ports.grid)
     if agent == "build":                 # production builds the real one; tests pass an AgentRuntime, None, or a factory
         from ..harness.wiring import build_agent
@@ -194,6 +205,7 @@ def create_app(settings: Settings, *, ports: Ports, clock=None, policy=None, llm
     app.state.clock, app.state.maintenance = clock, maintenance
     app.state.settings, app.state.ports, app.state.policy = settings, ports, policy
     app.state.watch, app.state.watch_pool, app.state.watch_thread = watch, watch_pool, None
+    app.state.vault = vault
 
     @app.middleware("http")
     async def request_id(request: Request, call_next):
@@ -339,6 +351,11 @@ def create_app(settings: Settings, *, ports: Ports, clock=None, policy=None, llm
             raise EngineError("PRECONDITION_FAILED", str(exc)) from None
         audit.append({"type": "outcome_reviewed", "incident_id": body.incident_id, "outcome_id": body.outcome_id,
                       "verified_cause": body.verified_cause, "source": body.source, "candidate_id": cand.candidate_id})
+        if vault is not None:                # waits for a client or an operator: only their approval seals a card
+            try:
+                vault.register_candidate(cand.model_dump(mode="json"))
+            except Exception:  # noqa: BLE001 - a vault that cannot take it never touches the case
+                log.exception("candidate card could not be registered in the vault")
         submitted = cases_port.submit(cand) if cases_port else {"status": "not_submitted: no case library configured"}
         return {"candidate": cand.model_dump(mode="json"), "library": submitted}
 
@@ -416,6 +433,10 @@ def create_app(settings: Settings, *, ports: Ports, clock=None, policy=None, llm
         app.include_router(operator_router(engine, store, settings, require, cfg))
         app.include_router(platform_router(engine, store, audit, settings, require, ports, scope=scope, bus=bus,
                                            role_of=role_of, record_outcome=record_outcome))
+
+    # ---------------- secure Noosphere cards: approval, alerts, ledger, demo controls ----------------
+    from .security import router as security_router
+    app.include_router(security_router(vault, audit, require, settings, bus=bus, role_of=role_of))
 
     # ---------------- test bench (dev / demo only) ----------------
     if settings.testbench:

@@ -13,3 +13,4 @@ agent/data/
 data/lightgbm_ready/
 .superpowers/
 data/models/
+agent/keys/

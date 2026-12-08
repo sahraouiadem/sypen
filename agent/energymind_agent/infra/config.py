@@ -48,6 +48,17 @@ class Settings(BaseSettings):
     inspection_url: str | None = None             # the inspection service: the scorecard's after-the-fact evaluation
     operator_api_key: SecretStr | None = None     # operator interface (/operator): reads; decisions are forwarded to
                                                   # the approval service under the same operator key
+    client_api_key: SecretStr | None = None       # the client: may approve a card for the Noosphere (secure cards)
+    tech_manager_api_key: SecretStr | None = None # the technical manager: reads security alerts, the ledger, card integrity
+    # secure Noosphere cards: the vault exists only when a PostgreSQL DSN is set (compose `postgres`); never a fallback
+    noosphere_dsn: str | None = None              # postgresql://... the `noosphere` schema (scripts/db/noosphere.sql)
+    keys_dir: str | None = None                   # site key files (git-ignored agent/keys; scripts/keys.py makes them)
+    site_id: str = "tunis-feeder"                 # this site's name in the Noosphere
+    noosphere_certificate_ttl_s: int = 900        # how long a retrieval certificate of sealed cards stays valid
+    noosphere_keepalive_s: float = 15.0           # the security stream's keep-alive
+    noosphere_ledger_page: int = 50               # default page of GET /v1/security/ledger
+    noosphere_k: int = 3                          # k-anonymity: distinct houses or sites that must be able to match a card
+    qdrant_url: str | None = Field(default=None, validation_alias=AliasChoices("QDRANT_URL", "EM_QDRANT_URL"))
     maintenance_interval_s: float = 15.0
     data_dir: str = "data"
     checkpoint_target: str | None = None      # SQLite path (default) or postgresql://... DSN
