@@ -211,12 +211,10 @@ def test_the_spacing_rule_takes_the_next_best_candidate_that_fits_and_backtracks
     day = lambda d: f"2018-08-{d:02d}"                                                       # noqa: E731
     got = tb._place({"S1": [_cand(day(10), 1)], "S2": [_cand(day(11), 2), _cand(day(20), 3)]})
     assert got["S2"]["events"] == [3]                                    # the best S2 is 1 day from S1: the next best fits
-    # S2's only compatible choice forces S1 off its best candidate: back-tracking, not greedy
-    got = tb._place({"S1": [_cand(day(10), 1), _cand(day(1), 4)], "S2": [_cand(day(11), 2), _cand(day(20), 3)],
-                     "S3": [_cand(day(21), 5)]})
-    assert (got["S1"]["events"], got["S2"]["events"]) == ([1], [3]) or got["S3"]["events"] == [5]
+    # greedy would take S1's best (day 10) and S2's day 20, leaving S3 (day 21) no room; back-tracking moves S1 off its best
+    got = tb._place({"S1": [_cand(day(10), 1), _cand(day(1), 4)], "S2": [_cand(day(20), 3)], "S3": [_cand(day(14), 5), _cand(day(25), 6)]})
     starts = sorted(c["start"] for c in got.values())
-    assert min(b - a for a, b in zip(starts, starts[1:])) >= tb.MIN_SCENARIO_GAP
+    assert min(b - a for a, b in zip(starts, starts[1:])) >= tb.MIN_SCENARIO_GAP and len(got) == 3
 
 
 def test_a_scenario_that_cannot_be_placed_raises_instead_of_being_dropped():
@@ -235,7 +233,7 @@ def test_no_background_fault_stays_in_the_truth_unless_it_is_marked_kept(bed):
     c = bed.manifest["cleaned_events"]
     assert sum(c["kept_event_house_pairs"].values()) == len(f)                   # the manifest counts what the truth holds
     assert set(c["kept_event_ids"]) == set(f["event_id"])
-    assert not (bed.events["kind"] == "hard_negative").sum() == 0                # normal life stays
+    assert (bed.events["kind"] == "hard_negative").any()                         # normal life stays
 
 
 @needs_v4
