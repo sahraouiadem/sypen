@@ -328,6 +328,19 @@ def live_data(live):
     os.environ.pop("EMS_PG_APP_DSN", None)
 
 
+def _removed_fault_rows(index, house, v4_root) -> np.ndarray:
+    """Rows of `house` inside a background fault the testbed removed (replaced by v4's clean rows): manifest.cleaned_events."""
+    from energymind_services.data import testbed as tb
+    gone = set(tb.read(Path(v4_root).parent / "testbed").manifest["cleaned_events"]["removed_event_ids"])
+    ev = pd.read_csv(Path(v4_root) / "2_labels" / "anomaly_events.csv", parse_dates=["start", "end"])
+    m = np.zeros(len(index), bool)
+    naive = index.tz_localize(None)
+    for r in ev[ev["event_id"].isin(gone)].itertuples():
+        if house in r.houses.split(";"):
+            m |= (naive >= r.start) & (naive < r.end)
+    return m
+
+
 def test_live_feeder_data_over_the_database_equals_the_csv_source_on_the_held_steps(live_data):
     pg, csv = live_data
     assert isinstance(pg.source, PostgresSource) and pg.nodes == csv.nodes and len(pg.nodes) == 13
@@ -339,7 +352,8 @@ def test_live_feeder_data_over_the_database_equals_the_csv_source_on_the_held_st
         assert len(held) == 16128
         x, y = a.loc[held], b.loc[held]
         assert list(x.columns) == list(y.columns)
-        pd.testing.assert_frame_equal(x, y, check_freq=False, check_exact=False, rtol=0, atol=0)
+        keep = ~_removed_fault_rows(x.index, n, csv.root)       # the testbed replaces these rows by v4's clean ones
+        pd.testing.assert_frame_equal(x[keep], y[keep], check_freq=False, check_exact=False, rtol=0, atol=0)
         assert str(a.index.tz) == "Africa/Tunis" and a.index.is_monotonic_increasing and a.index.is_unique
         assert pd.Series(a.index).diff().dropna().eq(STEP).all()
         differ[n] = 0

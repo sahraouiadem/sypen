@@ -3,14 +3,28 @@ medium, hard), a truth key kept apart from the readings, and a manifest that has
 
 What it covers. ONLY the v4 TEST blocks (3, 9, 16, 22: data the detector never trained on) plus the 28 days of history
 before each (the checks and the detector read that much to judge a step: causality). Rows are the v4 measured rows,
-untouched, except where a scenario v4 does not hold is injected into a COPY (never the clean calibration slice, which
-is v4's own clean folder). Every injection is recorded in the truth.
+untouched, except (1) where a background fault is replaced by v4's clean rows (see "The rate") and (2) where a scenario
+v4 does not hold is injected into a COPY (never the clean calibration slice, which is v4's own clean folder). Every
+injection is recorded in the truth.
 
 The scenarios are CHOSEN from the v4 events by their own measured difficulty (the ML owner's `events.csv` gives each
 event a difficulty, an amplitude and a signal-to-noise estimate; without that file the amplitude is read from the
 event's parameters, which gives the same picks). What the jury may know (id, tier, house, a symptom-level title and
 description) is the PUBLIC catalogue; what only the inspection service may know (the window, expected family and cause,
 expected actions, the evidence the value is computed from) is the truth.
+
+The rate. The v4 test blocks hold v4's TRAINING-grade event density (about 2.5 labelled events per house per day), which on
+a stream turns the whole neighbourhood red. A real low-voltage feeder is not like that. Meter faults are about 1 % of a
+fleet per year (Sensus, Duffner); STEG loses about 7 points of its production to illegal consumption (7,741 meter-fraud
+cases found in 2015); LV transformer and cable failures cluster in summer heat and the 21:00-midnight AC peak. For 13
+houses the natural rate is far below one event a week, so the testbed keeps ONE scenario a week (8 scenarios over the 8
+test weeks, `rate` in the manifest): a compressed but plausible demo schedule, not a measured rate. Two rules make it so.
+  * Spacing: no two scenario windows start less than MIN_SCENARIO_GAP apart (`select_scenarios`).
+  * Background: every other v4 fault is removed where v4's own clean folder can remove it
+    (`remove_background_faults`); hard negatives (clouds, holidays) stay, they are normal life. Where the clean folder is
+    not clean (PV houses and every real grid / equipment event: the clean view there is v4's measured series, see
+    unclean_windows.csv) the fault STAYS in the readings and in the truth, marked `testbed_kept`, and the manifest counts
+    it (`cleaned_events`). Nothing is hidden: the truth holds exactly the events the readings still hold.
 
 Pure pandas: nothing here touches a database. `scripts/db/load_testbed.py` loads the result, `data/sources.py`
 (`PostgresSource`) serves it.
@@ -32,7 +46,10 @@ HISTORY_DAYS = 28                      # the detector's MIN_HISTORY_STEPS (confi
 LEAD_STEPS = 8                         # a stream started at a scenario begins this many steps (2 h) before its window
 TIERS = ("easy", "medium", "hard")
 INJECTED_ID0 = 10_000                  # event ids of injected events (v4's go to 999)
-MIN_SCENARIO_GAP = pd.Timedelta(days=5)   # no two scenario windows start closer than this: about one scenario a week
+# No two scenario windows start closer than this. 5 days was the aim (one scenario a week); an exhaustive search over the
+# v4 candidates of the eight scenarios shows no placement keeps 5 days (the best keeps 4 d 21 h 45 min: S3 on 15 Aug and
+# S8 on 19 Aug), and 4.5 days has exactly one, spread over the four blocks 2 + 2 + 3 + 1.
+MIN_SCENARIO_GAP = pd.Timedelta(days=4, hours=12)
 
 # the 22 meter channels, in inject_lib's order (inject_lib.METER_CH; 16_build_testbed.py checks they agree)
 PH = ("1", "2", "3")
@@ -187,8 +204,8 @@ SPECS = [
          "in the middle of the day, while its check meter keeps moving.",
          MEASUREMENT, "frozen_or_dropout", ["remote_meter_restart"], ["remote_check_closed_alone", "truck_roll_avoided"]),
     Spec("S3", "medium", "Medium: a house reads lower than its check meter for days",
-         "A grid-only house reports noticeably less consumption than its check meter, steadily, for more than a day "
-         "and a half. Nothing else on its branch is unusual.",
+         "A grid-only house reports noticeably less consumption than its check meter, steadily, for more than a day. "
+         "Nothing else on its branch is unusual.",
          MEASUREMENT, "falsified_reporting", ["billing_review", "security_check", "request_inspection"],
          ["kwh_gap", "duration_h"]),
     Spec("S4", "medium", "Medium: the feeder transformer runs hot in the evening",
@@ -335,6 +352,133 @@ def select_scenarios(ev: pd.DataFrame, type_a: set[str], blocks: list[int]) -> d
     return _place(cands)
 
 
+# ------------------------------------------------------------------------------------- the background faults
+CLEAN_DIR = "3_clean_data_without_anomalies"
+KEPT_UNCLEAN, KEPT_OVERLAP, KEPT_SCENARIO = "kept_unclean", "kept_unclean_overlap", "kept_scenario_overlap"
+EDGE_CHANNELS = ("P_TOT", "U_1")
+
+
+def _spans_by_house(ev: pd.DataFrame, v4: Path) -> tuple[dict[str, list], set[int]]:
+    """v4's `unclean_windows.csv` (the spans where its clean view is itself not clean) per house, through the event each
+    span belongs to, and the ids that have a span of their own."""
+    u = pd.read_csv(Path(v4) / CLEAN_DIR / "unclean_windows.csv", parse_dates=["start", "end"])
+    houses_of = ev.drop_duplicates("event_id").set_index("event_id")["houses"]
+    out: dict[str, list] = {}
+    for r in u.itertuples():
+        for h in houses_of.get(r.event_id, []):
+            out.setdefault(h, []).append((r.start, r.end, int(r.event_id)))
+    return out, set(int(i) for i in u["event_id"])
+
+
+def remove_background_faults(v4: Path, frames: dict[str, pd.DataFrame], ev: pd.DataFrame, pick: dict, segs: list[dict],
+                            type_a: set[str]) -> dict:
+    """Give back normal life: every v4 FAULT that overlaps the testbed and is not part of a scenario is removed where
+    v4's clean folder can remove it, by replacing the house's rows over [start, end) with the clean file's rows (same
+    timestamps; only the columns both files hold; `grid_available`, which the clean file lacks, is 1 = supplied).
+    Mutates `frames`. Hard negatives (clouds, holidays: normal life) stay, and so does every scenario exactly as v4
+    recorded it. A fault STAYS (truth keeps it, `testbed_kept` says why) when
+      KEPT_UNCLEAN   v4's clean view is not clean for it: it has a span of its own in unclean_windows.csv. That is every
+                     real grid / equipment event (the clean transformer meter IS the measured one, and the second meters
+                     see them) and every fault on a PV house (their clean view is the measured series);
+      KEPT_OVERLAP   its rows overlap the unclean span of another event on the same house, or the rows of a fault that
+                     stays (chains settle: repeated until nothing changes);
+      KEPT_SCENARIO  its rows overlap a scenario's window on that house (a scenario stays as v4 recorded it).
+    The clean transformer.csv equals the measured one, so no transformer row is replaced. The check meters
+    (references/) are v4's: the faults removed here are measurement faults, which they do not see (check/clean energy
+    0.98-1.00 in these windows), so they are left. Returns the report the manifest hashes, plus (event, house) sets."""
+    spans, own = _spans_by_house(ev, v4)
+    sc_ids = {e for p in pick.values() for e in p["events"]}
+    by_id = ev.set_index("event_id")
+    prot: dict[str, list] = {}                                   # house -> [(start, end)] whose rows stay as measured
+    for sid, p in pick.items():
+        a, b = window_of(sid, [by_id.loc[e] for e in p["events"]])
+        for h in set(p["houses"]).union(*(by_id.loc[e].houses for e in p["events"])):
+            prot.setdefault(h, []).append((a, b))
+    scen_prot = {h: list(w) for h, w in prot.items()}
+    faults = ev[(ev["kind"] == "fault") & ~ev["event_id"].isin(sc_ids)]
+    faults = faults[[any(_overlaps(r.start, r.end, s["from"], s["to"] + STEP) for s in segs) for r in faults.itertuples()]]
+
+    kept: dict[tuple[int, str], str] = {}
+    todo = []
+    for r in faults.itertuples():
+        for h in r.houses:
+            if int(r.event_id) in own:
+                kept[(int(r.event_id), h)] = KEPT_UNCLEAN
+            else:
+                todo.append((r, h))
+    for h in {h for _, h in todo}:                               # what stays on h is protected, whatever the reason
+        prot.setdefault(h, []).extend((r.start, r.end) for r in faults.itertuples()
+                                      if h in r.houses and (int(r.event_id), h) in kept)
+    changed = True
+    while changed:
+        changed = False
+        for r, h in todo:
+            k = (int(r.event_id), h)
+            if k in kept:
+                continue
+            why = (KEPT_SCENARIO if any(_overlaps(r.start, r.end, a, b) for a, b in scen_prot.get(h, [])) else
+                   KEPT_OVERLAP if any(_overlaps(r.start, r.end, a, b) for a, b in prot.get(h, []))
+                   or any(i != r.event_id and _overlaps(r.start, r.end, a, b) for a, b, i in spans.get(h, [])) else None)
+            if why:
+                kept[k] = why
+                prot.setdefault(h, []).append((r.start, r.end))
+                changed = True
+    removed = {(int(r.event_id), h) for r, h in todo if (int(r.event_id), h) not in kept}
+    # a removed fault whose house is a PV house cannot exist here: PV-house faults have spans of their own
+    assert not [k for k in removed if k[1] in type_a], "a PV-house fault was marked removable"
+
+    tm = [pd.read_csv(Path(v4) / d / "transformer.csv", parse_dates=["timestamp"]) for d in ("1_data_with_anomalies", CLEAN_DIR)]
+    if not tm[0].equals(tm[1]):          # today the "clean" transformer meter IS the measured one (v4 has no other)
+        raise BedError("the clean transformer.csv now differs from the measured one: replace its rows over the removed "
+                       "events that touch the feeder (not implemented: none could be removed while they were equal)")
+    edges = _replace_rows(v4, frames, faults, removed)
+    cleaned_ids = sorted({e for e, _ in removed})
+    by_reason = {w: sum(1 for v in kept.values() if v == w) for w in (KEPT_UNCLEAN, KEPT_OVERLAP, KEPT_SCENARIO)}
+    report = {"source": CLEAN_DIR, "faults_in_testbed": int(len(faults)), "event_house_pairs": len(removed) + len(kept),
+              "removed_event_house_pairs": len(removed), "removed_event_ids": cleaned_ids,
+              "kept_event_house_pairs": by_reason,
+              "kept_event_ids": sorted({e for e, _ in kept}),
+              "kept_scenario_conflicts": sorted([e, h] for (e, h), w in kept.items() if w == KEPT_SCENARIO),
+              "boundary_jump": edges}
+    return {"report": report, "removed": removed, "kept": kept}
+
+
+def _replace_rows(v4: Path, frames: dict[str, pd.DataFrame], faults: pd.DataFrame, removed: set) -> dict:
+    """Overwrite the removed faults' rows with the clean file's, and measure the step the replacement makes at each edge
+    of a replaced run: the relative change of P_TOT and U_1 across the edge, against the same change between two
+    ordinary neighbouring steps (load moves a lot from one step to the next, so the edge is judged against that)."""
+    steps: dict[str, list[float]] = {c: [] for c in EDGE_CHANNELS}
+    natural: dict[str, list[float]] = {c: [] for c in EDGE_CHANNELS}
+    for h in sorted({h for _, h in removed}):
+        f = frames[h]
+        clean = pd.read_csv(Path(v4) / CLEAN_DIR / "houses" / f"{h}.csv", parse_dates=["timestamp"]).set_index("timestamp")
+        if not clean.index.equals(f.index):
+            raise BedError(f"{h}: the clean file's timestamps differ from the measured file's")
+        m = pd.Series(False, index=f.index)
+        for r in faults.itertuples():
+            if (int(r.event_id), h) in removed:
+                m[(m.index >= r.start) & (m.index < r.end)] = True
+        cols = [c for c in clean.columns if c in f.columns and c not in REFERENCE_COLUMNS]
+        f.loc[m, cols] = clean.loc[m, cols].to_numpy()
+        if "grid_available" in f.columns:
+            f.loc[m, "grid_available"] = 1
+        run = m.to_numpy().astype(int)
+        for i in np.flatnonzero(np.diff(run) != 0):                 # an edge between step i and step i+1
+            for c in EDGE_CHANNELS:
+                a, b = f[c].iloc[i], f[c].iloc[i + 1]
+                (steps[c]).append(abs(b - a) / max(abs(a), 1e-9))
+        calm = ~m.to_numpy()
+        for c in EDGE_CHANNELS:
+            v = f[c].to_numpy()
+            ok = calm[1:] & calm[:-1] & (np.abs(v[:-1]) > 1e-9)
+            natural[c].append(np.abs(np.diff(v))[ok] / np.abs(v[:-1])[ok])
+    q = lambda x, p: round(float(np.nanpercentile(x, p)), 4) if len(x) else None          # noqa: E731
+    return {c: {"edges": len(steps[c]), "edge_step_median": q(steps[c], 50), "edge_step_max": q(steps[c], 100),
+                "natural_step_median": q(np.concatenate(natural[c]), 50) if natural[c] else None,
+                "natural_step_p95": q(np.concatenate(natural[c]), 95) if natural[c] else None}
+            for c in EDGE_CHANNELS}
+
+
 # --------------------------------------------------------------------------------------------------------- build
 @dataclass
 class JuryBed:
@@ -372,6 +516,7 @@ def build(v4: Path, *, tz: str = "Africa/Tunis", ml_events: Path | None = None, 
     pick = select_scenarios(ev, type_a, [int(b) for b in blk["block"]])
 
     frames = {h: read_house(v4, h) for h in houses}
+    cleaning = remove_background_faults(v4, frames, ev, pick, segs, type_a)      # before the replay: it re-sends clean rows
     inj: list[dict] = []
 
     # S8: a falsified replay of the week before, on the second day of the holiday (a copy; the check meter still tells)
@@ -405,9 +550,9 @@ def build(v4: Path, *, tz: str = "Africa/Tunis", ml_events: Path | None = None, 
 
     scenarios = _scenarios(ev_all, pick, wide, tr, type_a, tz)
     house_tbl = _houses(houses, type_a, scenarios)
-    truth = _truth_events(ev_all, scenarios, segs, tz)
+    truth = _truth_events(ev_all, scenarios, segs, tz, cleaning)
     tb = JuryBed(wide, tr, house_tbl, scenarios, truth)
-    tb.manifest = _manifest(tb, segs, houses, seed, tz)
+    tb.manifest = _manifest(tb, segs, houses, seed, tz, cleaning)
     return tb
 
 
@@ -460,12 +605,7 @@ def _scenarios(ev: pd.DataFrame, pick: dict, wide: pd.DataFrame, tr: pd.DataFram
     for spec in SPECS:
         p = pick[spec.id]
         rows = [by_id.loc[e] for e in p["events"]]
-        if spec.id == "S6":                   # the window: the shading's last 12 h up to an hour after the cloud
-            sh, cl = rows
-            a, b = sh.end - pd.Timedelta(hours=12), cl.end + pd.Timedelta(hours=1)
-        else:                                 # the event itself (S8: the holiday, the replay is inside it)
-            a, b = rows[0].start, rows[0].end
-        window = (a, b)
+        a, b = window = window_of(spec.id, rows)
         out.append({
             "id": spec.id, "tier": spec.tier, "house": p["house"], "houses": p["houses"],
             "title": spec.title, "description": spec.description,
@@ -499,8 +639,11 @@ def _houses(houses: list[str], type_a: set[str], scenarios: list[dict]) -> pd.Da
     return pd.DataFrame(rows)
 
 
-def _truth_events(ev: pd.DataFrame, scenarios: list[dict], segs: list[dict], tz: str) -> pd.DataFrame:
+def _truth_events(ev: pd.DataFrame, scenarios: list[dict], segs: list[dict], tz: str, cleaning: dict) -> pd.DataFrame:
+    """Only what the readings still hold: scenario events, hard negatives (normal life) and the faults the clean folder
+    could not remove (`params.testbed_kept` says why). The faults it removed are not here."""
     sc_of = {e: s["id"] for s in scenarios for e in s["event_ids"]}
+    kept, gone = cleaning["kept"], cleaning["removed"]
     rows = []
     for r in ev.itertuples():
         seg = next((s for s in segs if _overlaps(r.start, r.end, s["from"], s["to"] + STEP)), None)
@@ -509,6 +652,11 @@ def _truth_events(ev: pd.DataFrame, scenarios: list[dict], segs: list[dict], tz:
         family = NORMAL if r.kind == "hard_negative" else (
             PHYSICAL if r.category in ("real_grid_event", "real_equipment_event") else MEASUREMENT)
         for h in r.houses:
+            if (int(r.event_id), h) in gone:
+                continue
+            params = dict(r.params)
+            if (int(r.event_id), h) in kept:
+                params["testbed_kept"] = kept[(int(r.event_id), h)]
             rows.append({"event_id": int(r.event_id), "house_id": h, "kind": r.kind, "label": r.label,
                          "category": r.category, "family": family,
                          "start_ts": pd.Timestamp(r.start).tz_localize(tz), "end_ts": pd.Timestamp(r.end).tz_localize(tz),
@@ -517,7 +665,7 @@ def _truth_events(ev: pd.DataFrame, scenarios: list[dict], segs: list[dict], tz:
                          "injected": int(r.event_id) >= INJECTED_ID0, "difficulty": r.difficulty,
                          "snr_est": None if pd.isna(r.snr_est) else float(r.snr_est),
                          "amplitude": None if pd.isna(r.amplitude) else float(r.amplitude),
-                         "mimics": r.mimics or None, "params": json.dumps(r.params, sort_keys=True)})
+                         "mimics": r.mimics or None, "params": json.dumps(params, sort_keys=True)})
     return pd.DataFrame(rows).sort_values(["start_ts", "event_id", "house_id"]).reset_index(drop=True)
 
 
@@ -532,16 +680,22 @@ def _digest(*parts) -> str:
     return h.hexdigest()
 
 
-def _manifest(tb: JuryBed, segs: list[dict], houses: list[str], seed: int, tz: str) -> dict:
+def _manifest(tb: JuryBed, segs: list[dict], houses: list[str], seed: int, tz: str, cleaning: dict) -> dict:
     n = tb.readings.groupby("house_id").size()
+    weeks = sum((s["to"] + STEP - s["test_from"]) / pd.Timedelta(days=7) for s in segs)
+    starts = sorted(pd.Timestamp(s["window"]["start"]) for s in tb.scenarios)
     return {
         "dataset": DATASET, "houses": houses, "steps_per_house": int(n.iloc[0]), "rows": int(len(tb.readings)),
         "step_minutes": 15, "seed": seed, "timezone": tz, "history_days": HISTORY_DAYS,
         "segments": [{"block": s["block"], "from": _iso(s["from"], tz), "test_from": _iso(s["test_from"], tz),
                       "to": _iso(s["to"] + STEP, tz)} for s in segs],
         "catalogue": tb.public_catalogue(),
-        "content_hash": _digest(tb.readings, tb.boundary, tb.houses, tb.events,
-                                tb.scenarios, seed),
+        "rate": {"scenarios": len(tb.scenarios), "test_weeks": round(weeks, 2),
+                 "scenarios_per_week": round(len(tb.scenarios) / weeks, 2),
+                 "min_gap_rule_days": MIN_SCENARIO_GAP / pd.Timedelta(days=1),
+                 "min_gap_achieved_days": round(min((b - a) / pd.Timedelta(days=1) for a, b in zip(starts, starts[1:])), 2)},
+        "cleaned_events": cleaning["report"],
+        "content_hash": _digest(tb.readings, tb.boundary, tb.houses, tb.events, tb.scenarios, seed, cleaning["report"]),
     }
 
 
@@ -569,6 +723,6 @@ def read(folder: Path) -> JuryBed:
                    pd.read_parquet(folder / "events.parquet"), man)
 
 
-__all__ = ["ACTION_IDS", "DATASET", "METER_CHANNELS", "PUBLIC_KEYS", "SEED", "SPECS", "TRUTH_KEYS", "JuryBed",
-           "BedError", "build", "public_catalogue", "read", "read_events", "replay_rows", "segments",
-           "select_scenarios", "held_out_blocks", "write"]
+__all__ = ["ACTION_IDS", "DATASET", "METER_CHANNELS", "MIN_SCENARIO_GAP", "PUBLIC_KEYS", "SEED", "SPECS", "TRUTH_KEYS",
+           "JuryBed", "BedError", "build", "public_catalogue", "read", "read_events", "remove_background_faults",
+           "replay_rows", "segments", "select_scenarios", "held_out_blocks", "window_of", "write"]

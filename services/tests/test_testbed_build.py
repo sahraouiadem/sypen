@@ -91,13 +91,26 @@ def test_the_manifest_segments_are_the_four_blocks(bed):
         assert pd.Timestamp(s["test_from"]) - pd.Timestamp(s["from"]) == pd.Timedelta(days=28)
 
 
+def _removed_mask(index: pd.DatetimeIndex, house: str, bed) -> np.ndarray:
+    """Rows of `house` (naive local time) that fall in a window of a removed background fault."""
+    ev = pd.read_csv(V4 / "2_labels" / "anomaly_events.csv", parse_dates=["start", "end"])
+    gone = ev[ev["event_id"].isin(bed.manifest["cleaned_events"]["removed_event_ids"])]
+    m = np.zeros(len(index), bool)
+    for r in gone.itertuples():
+        if house in r.houses.split(";"):
+            m |= (index >= r.start) & (index < r.end)
+    return m
+
+
 @needs_v4
-def test_the_rows_are_the_v4_rows_except_inside_the_injected_window(bed):
-    h = "house_06"
-    mine = bed.readings[bed.readings["house_id"] == h].set_index(bed.readings["ts"].dt.tz_localize(None)[bed.readings["house_id"] == h])
-    csv = pd.read_csv(V4 / "1_data_with_anomalies" / "houses" / f"{h}.csv", parse_dates=["timestamp"]).set_index("timestamp")
-    cols = [c for c in csv.columns if c in mine.columns]
-    pd.testing.assert_frame_equal(mine[cols], csv.loc[mine.index, cols], check_freq=False, check_dtype=False)
+def test_the_rows_are_the_v4_rows_except_inside_a_removed_fault_or_the_injected_window(bed):
+    for h in ("house_06", "house_01"):
+        sel = bed.readings["house_id"] == h
+        mine = bed.readings[sel].set_index(bed.readings["ts"].dt.tz_localize(None)[sel])
+        csv = pd.read_csv(V4 / "1_data_with_anomalies" / "houses" / f"{h}.csv", parse_dates=["timestamp"]).set_index("timestamp")
+        cols = [c for c in csv.columns if c in mine.columns]
+        keep = ~_removed_mask(mine.index, h, bed)
+        pd.testing.assert_frame_equal(mine.loc[keep, cols], csv.loc[mine.index[keep], cols], check_freq=False, check_dtype=False)
 
 
 # ------------------------------------------------------------------------------------- the scenarios
@@ -177,7 +190,108 @@ def test_the_replay_is_injected_into_a_copy_the_check_meter_is_untouched_and_v4_
     lag = mine["P_TOT"].shift(672)           # the replay re-sends what was recorded 7 days before, within the chain noise
     assert np.corrcoef(win["P_TOT"], lag.loc[win.index])[0, 1] > 0.99
     outside = mine.index.difference(win.index)
+    outside = outside[~_removed_mask(outside.tz_localize(None), h, bed)]          # a removed fault's rows are the clean file's
     np.testing.assert_allclose(mine.loc[outside, "P_TOT"].fillna(-1), csv.loc[outside, "P_TOT"].fillna(-1))
+
+
+# --------------------------------------------------------------------- one scenario a week: spacing and background
+@needs_v4
+def test_no_two_scenario_windows_start_closer_than_the_spacing_rule(bed):
+    starts = sorted(pd.Timestamp(s["window"]["start"]) for s in bed.scenarios)
+    assert min(b - a for a, b in zip(starts, starts[1:])) >= tb.MIN_SCENARIO_GAP
+    assert bed.manifest["rate"]["scenarios_per_week"] == 1.0 and bed.manifest["rate"]["test_weeks"] == 8.0
+    assert bed.manifest["rate"]["min_gap_achieved_days"] * pd.Timedelta(days=1) >= tb.MIN_SCENARIO_GAP
+
+
+def _cand(start: str, eid: int) -> dict:
+    return {"events": [eid], "house": "h", "houses": ["h"], "start": pd.Timestamp(start)}
+
+
+def test_the_spacing_rule_takes_the_next_best_candidate_that_fits_and_backtracks():
+    day = lambda d: f"2018-08-{d:02d}"                                                       # noqa: E731
+    got = tb._place({"S1": [_cand(day(10), 1)], "S2": [_cand(day(11), 2), _cand(day(20), 3)]})
+    assert got["S2"]["events"] == [3]                                    # the best S2 is 1 day from S1: the next best fits
+    # S2's only compatible choice forces S1 off its best candidate: back-tracking, not greedy
+    got = tb._place({"S1": [_cand(day(10), 1), _cand(day(1), 4)], "S2": [_cand(day(11), 2), _cand(day(20), 3)],
+                     "S3": [_cand(day(21), 5)]})
+    assert (got["S1"]["events"], got["S2"]["events"]) == ([1], [3]) or got["S3"]["events"] == [5]
+    starts = sorted(c["start"] for c in got.values())
+    assert min(b - a for a, b in zip(starts, starts[1:])) >= tb.MIN_SCENARIO_GAP
+
+
+def test_a_scenario_that_cannot_be_placed_raises_instead_of_being_dropped():
+    with pytest.raises(tb.BedError, match="apart"):
+        tb._place({"S1": [_cand("2018-08-10", 1)], "S2": [_cand("2018-08-11", 2)]})
+
+
+@needs_v4
+def test_no_background_fault_stays_in_the_truth_unless_it_is_marked_kept(bed):
+    f = bed.events[(bed.events["kind"] == "fault") & bed.events["scenario_id"].isna()]
+    kept = f["params"].apply(lambda s: json.loads(s).get("testbed_kept"))
+    assert len(f) and kept.notna().all(), "a background fault the clean folder removed is still in the truth"
+    assert set(kept) <= {tb.KEPT_UNCLEAN, tb.KEPT_OVERLAP, tb.KEPT_SCENARIO}
+    gone = set(bed.manifest["cleaned_events"]["removed_event_ids"])
+    assert gone and not gone & set(bed.events["event_id"])                      # removed means absent from the truth
+    c = bed.manifest["cleaned_events"]
+    assert sum(c["kept_event_house_pairs"].values()) == len(f)                   # the manifest counts what the truth holds
+    assert set(c["kept_event_ids"]) == set(f["event_id"])
+    assert not (bed.events["kind"] == "hard_negative").sum() == 0                # normal life stays
+
+
+@needs_v4
+def test_every_fault_with_a_span_of_its_own_in_unclean_windows_is_kept_never_removed(bed):
+    own = set(pd.read_csv(V4 / "3_clean_data_without_anomalies" / "unclean_windows.csv")["event_id"])
+    assert not own & set(bed.manifest["cleaned_events"]["removed_event_ids"])
+    f = bed.events[(bed.events["kind"] == "fault") & bed.events["event_id"].isin(own) & bed.events["scenario_id"].isna()]
+    assert len(f) and (f["params"].apply(lambda s: json.loads(s)["testbed_kept"]) == tb.KEPT_UNCLEAN).all()
+
+
+@needs_v4
+def test_the_replaced_rows_are_the_clean_files_rows_and_the_grid_is_available(bed):
+    ev = pd.read_csv(V4 / "2_labels" / "anomaly_events.csv", parse_dates=["start", "end"])
+    gone = ev[ev["event_id"].isin(bed.manifest["cleaned_events"]["removed_event_ids"])]
+    assert len(gone) > 20
+    checked = 0
+    for r in gone.itertuples():
+        for h in r.houses.split(";"):
+            clean = pd.read_csv(V4 / "3_clean_data_without_anomalies" / "houses" / f"{h}.csv", parse_dates=["timestamp"]).set_index("timestamp")
+            sel = bed.readings["house_id"] == h
+            mine = bed.readings[sel].set_index(bed.readings["ts"].dt.tz_localize(None)[sel])
+            w = mine.loc[(mine.index >= r.start) & (mine.index < r.end)]
+            if not len(w):
+                continue
+            held = pd.read_csv(V4 / "1_data_with_anomalies" / "houses" / f"{h}.csv", nrows=1).columns   # only what both files hold
+            cols = [c for c in clean.columns if c in held and c not in tb.REFERENCE_COLUMNS]
+            pd.testing.assert_frame_equal(w[cols], clean.loc[w.index, cols], check_freq=False, check_dtype=False)
+            if "grid_available" in w:
+                assert (w["grid_available"] == 1).all()
+            checked += 1
+    assert checked > 20
+
+
+@needs_v4
+def test_every_scenario_window_is_exactly_what_v4_recorded_apart_from_the_s8_replay(bed):
+    for s in bed.scenarios:
+        a, b = (pd.Timestamp(s["window"][k]).tz_localize(None) for k in ("start", "end"))
+        for h in s["houses"] or bed.manifest["houses"]:
+            sel = bed.readings["house_id"] == h
+            mine = bed.readings[sel].set_index(bed.readings["ts"].dt.tz_localize(None)[sel])
+            csv = pd.read_csv(V4 / "1_data_with_anomalies" / "houses" / f"{h}.csv", parse_dates=["timestamp"]).set_index("timestamp")
+            w = mine.loc[(mine.index >= a) & (mine.index < b)]
+            if s["id"] == "S8":
+                inj = bed.events[bed.events["injected"]].iloc[0]
+                w = w.loc[w.index < inj["start_ts"].tz_localize(None)]
+            cols = [c for c in csv.columns if c in w.columns]
+            pd.testing.assert_frame_equal(w[cols], csv.loc[w.index, cols], check_freq=False, check_dtype=False), s["id"]
+
+
+@needs_v4
+def test_the_manifest_reports_the_boundary_jumps_and_the_cleaning(bed):
+    c = bed.manifest["cleaned_events"]
+    assert c["source"] == "3_clean_data_without_anomalies" and c["removed_event_ids"] and c["kept_event_ids"]
+    jump = c["boundary_jump"]["P_TOT"]
+    assert jump["edges"] > 20 and jump["edge_step_median"] < 5 * jump["natural_step_median"]
+    assert 0 < c["boundary_jump"]["U_1"]["edge_step_max"] < 0.05                 # a voltage step of a few percent at most
 
 
 # ------------------------------------------------------------------------------ the public catalogue

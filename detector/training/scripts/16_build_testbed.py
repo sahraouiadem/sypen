@@ -7,7 +7,15 @@ What it does (the logic lives in services/energymind_services/data/testbed.py, s
   * keeps ONLY the v4 test blocks (3, 9, 16, 22: data the detector never trained on) plus the 28 days of history
     before each, so every step can be judged from what came before it;
   * chooses eight scenarios (S1-S8) from v4's own events by their measured difficulty (the ML owner's events.csv:
-    difficulty / amplitude / snr_est; without it, the amplitude is read from the event parameters, same picks);
+    difficulty / amplitude / snr_est; without it, the amplitude is read from the event parameters, same picks), with
+    no two windows starting less than testbed.MIN_SCENARIO_GAP apart: about ONE scenario a week over the 8 test weeks;
+  * removes every other v4 FAULT by replacing the house's rows with v4's clean folder (same timestamps), so the rest of
+    the time is normal life. Why one a week: meter faults are about 1 % of a fleet a year (Sensus, Duffner), STEG's
+    illegal consumption is about 7 % of its production (7,741 fraud cases in 2015), LV transformer failures cluster in
+    summer heat and the 21:00-midnight peak; for 13 houses the natural rate is far below one a week, so one a week is a
+    compressed but plausible DEMO schedule, not a measured rate. Hard negatives (clouds, holidays) stay. Faults the
+    clean folder cannot remove (PV houses, real grid / equipment events: its clean view there is the measured series)
+    stay, marked in the truth, and are counted in the manifest (`cleaned_events`) and printed below;
   * injects what v4 does not hold into a COPY of the readings, with a fixed seed: S8's falsified replay inside a holiday
     absence. The clean calibration slice (v4's 3_clean_data_without_anomalies) is never touched;
   * writes readings / boundary / houses / events / scenarios / manifest (content hash) for scripts/db/load_testbed.py.
@@ -76,6 +84,12 @@ def main() -> None:
     print("\nscenario  tier    house(s)                 window (data time)")
     for s in bed.scenarios:
         print(f"{s['id']:9s} {s['tier']:7s} {','.join(s['houses']) or 'feeder':24s} {s['window']['start']} .. {s['window']['end']}")
+    c, r = bed.manifest["cleaned_events"], bed.manifest["rate"]
+    print(f"\nrate: {r['scenarios']} scenarios over {r['test_weeks']} test weeks = {r['scenarios_per_week']} a week; "
+          f"windows start >= {r['min_gap_achieved_days']} days apart (rule {r['min_gap_rule_days']})")
+    print(f"background faults: {len(c['removed_event_ids'])} events removed ({c['removed_event_house_pairs']} event-houses); "
+          f"kept {len(c['kept_event_ids'])} events: {c['kept_event_house_pairs']}; scenario conflicts {c['kept_scenario_conflicts']}")
+    print(f"boundary jumps (relative step across a replaced edge vs between ordinary steps): {c['boundary_jump']}")
     print("\nhouse     type tier     scenario\n" + "\n".join(
         f"{r.house_id:9s} {r.type:4s} {r.tier:8s} {r.primary_scenario or ''}" for r in bed.houses.itertuples()))
 
