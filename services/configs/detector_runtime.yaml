@@ -12,6 +12,10 @@ plugin:
   unresolved_margin: 0.15                      # both families' probabilities within 15 % of each other -> unresolved
   constant_model_run_id: run-1                 # minted per run by the stream (RunIdentity)
   leakage_gate: refuse                         # refuse | warn (Task 5)
+merge:                          # types the platform reports as one, merged on the model's OUTPUT (the model is untouched;
+                                # detector/merge.py). The teammate's sensor_degradation + sensor_gain_bias: one operator action.
+                                # No `merge` key = nothing merged (the old 14 types). meter_frozen and meter_dropout stay apart.
+  sensor_fault: [meter_drift, meter_noise, meter_bias_current, voltage_sensor_fault]
 features:
   kind: raw_stream
 stream:

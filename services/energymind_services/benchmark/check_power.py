@@ -138,7 +138,7 @@ def run_labelled(clean_windows: int, seed: int, window_steps: int = 8, limit: in
     with no labelled row. Labels are opened here only (benchmark package)."""
     from energymind_physics import load_law_params
 
-    from ..detector.v3_verdict import TYPES
+    from ..detector.v3_verdict import DERIVED, TYPES
     from .injected_study import CELLS
     from .v3_labels import V3_SUBTYPE, hard_negative_windows, read_v3_labels, v3_events
     cfg = load_dataset_config()
@@ -194,7 +194,7 @@ def run_labelled(clean_windows: int, seed: int, window_steps: int = 8, limit: in
                 s["n"] += 1
                 s["outcomes"][o.outcome] += 1
         done += 1
-    subs = {(f"{CELLS[t][0]}:{CELLS[t][1]}" if CELLS[t][1] else CELLS[t][0]): V3_SUBTYPE[t] for t in TYPES}
+    subs = {(f"{CELLS[t][0]}:{CELLS[t][1]}" if CELLS[t][1] else CELLS[t][0]): V3_SUBTYPE[t] for t in TYPES if t not in DERIVED}
     rows = []
     for (check, cell), s in sorted(stats.items()):
         kind, _, ch = cell.partition(":")

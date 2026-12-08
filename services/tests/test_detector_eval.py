@@ -62,3 +62,10 @@ def test_the_report_file_is_named_after_the_dataset():
     from energymind_services.benchmark.detector_eval import out_path
     assert out_path({"name": "dataset-v4"}).name == "v4_test.json"
     assert out_path({"name": "dataset-v3"}).name == "v3_test.json"
+
+
+def test_the_merged_result_is_written_beside_the_per_type_file_never_over_it():
+    from energymind_services.benchmark.detector_eval import out_path, out_path_merged
+    cfg = {"name": "dataset-v4"}
+    assert out_path(cfg).name == "v4_test.json" and out_path_merged(cfg).name == "v4_test_merged.json"
+    assert out_path_merged(cfg).parent == out_path(cfg).parent

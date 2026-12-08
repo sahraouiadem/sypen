@@ -417,3 +417,23 @@ def test_the_case_page_shows_the_weighed_evidence(app_client):
     assert "weighed" in stage and "belief_updated" in stage and "was among the causes the agent kept" \
         in app_client.get("/platform/js/main.js").text
     assert "belief_calibration" in app_client.get("/platform/js/results.js").text
+
+
+def test_the_noosphere_macro_f1_is_read_from_the_results_file_never_typed(app_client, tmp_path, monkeypatch):
+    """The detector bundle's example once said 'macro F1 0.73' (the teammate's validation score) while our own
+    measurement on the test blocks is in results/detector/v4_test.json: the page reads that file."""
+    from energymind_agent.service import platform
+    assert "0.73" not in json.dumps(platform.NOOSPHERE)
+    repo_file = Path(__file__).resolve().parents[2] / "results" / "detector" / "v4_test.json"
+    monkeypatch.delenv("EM_DETECTOR_RESULTS", raising=False)
+    shared = app_client.get("/v1/platform/noosphere", headers=OPR).json()["shared"]
+    bundle = next(s for s in shared if s["kind"] == "detector_bundle")["example"]
+    assert f"macro F1 {json.loads(repo_file.read_text(encoding='utf-8'))['macro_f1']:.2f} on blocks" in bundle
+    f = tmp_path / "v4_test.json"                         # and it follows the file: a different measurement shows
+    f.write_text(json.dumps({"macro_f1": 0.5123}), encoding="utf-8")
+    monkeypatch.setenv("EM_DETECTOR_RESULTS", str(f))
+    shared = app_client.get("/v1/platform/noosphere", headers=OPR).json()["shared"]
+    assert "macro F1 0.51 on blocks" in next(s for s in shared if s["kind"] == "detector_bundle")["example"]
+    monkeypatch.setenv("EM_DETECTOR_RESULTS", str(tmp_path / "missing.json"))        # no file: no number is invented
+    shared = app_client.get("/v1/platform/noosphere", headers=OPR).json()["shared"]
+    assert "(not measured here)" in next(s for s in shared if s["kind"] == "detector_bundle")["example"]

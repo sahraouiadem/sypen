@@ -9,7 +9,7 @@ import pytest
 
 from energymind_services.benchmark.injected_study import CELLS
 from energymind_services.benchmark.v3_labels import V3_SUBTYPE, read_v3_labels, v3_events
-from energymind_services.detector.v3_verdict import TYPES
+from energymind_services.detector.v3_verdict import DERIVED, TYPES
 from energymind_services.settings import CONFIGS, load_dataset_config
 
 V3 = load_dataset_config(str(CONFIGS / "dataset_v3.yaml"))
@@ -18,8 +18,9 @@ pytestmark = pytest.mark.skipif(not (Path(V3["layout"]["root_abs"]) / "2_labels"
 
 
 def test_every_v3_type_has_a_study_cell_and_a_check_subtype():
-    assert set(TYPES) <= set(CELLS)
-    assert set(V3_SUBTYPE) == set(TYPES)
+    model_types = set(TYPES) - DERIVED                 # the labels are the model's 14; sensor_fault is derived by the merge
+    assert model_types <= set(CELLS)
+    assert set(V3_SUBTYPE) == model_types
 
 
 def test_v3_events_match_the_published_count():

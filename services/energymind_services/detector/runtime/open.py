@@ -27,7 +27,8 @@ def open_runtime(rt: dict, dcfg: dict):
     kind = manifest.get("kind", "table")
     if kind == "raw_stream":
         from .raw_stream import open_raw_stream
-        return open_raw_stream(manifest, dcfg, bundle_folder(manifest))
+        from ..merge import configured_merge
+        return open_raw_stream(manifest, dcfg, bundle_folder(manifest), merge=configured_merge(rt))
     if kind == "table":
         from .feature_sources import open_feature_source
         from .plugin import DetectorPlugin

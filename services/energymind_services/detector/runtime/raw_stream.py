@@ -22,6 +22,7 @@ import numpy as np
 import pandas as pd
 
 from ...data.sources import read_timed_csv
+from ..merge import merge_label, merge_row
 from ..v3_verdict import folded_probs, to_verdict
 
 FEATURE_PREFIX = "f::"           # the model's feature values ride along on each row (for LIME), out of the way of p_*
@@ -161,8 +162,15 @@ class RawStreamSource:
 
 
 class V3Plugin:
-    def __init__(self, manifest: dict, tz: str, bundle: _Bundle, *, margin: float, pv_houses: set[str]):
+    def __init__(self, manifest: dict, tz: str, bundle: _Bundle, *, margin: float, pv_houses: set[str],
+                 merge: dict | None = None):
         self.manifest, self.tz, self.b, self.folder = manifest, tz, bundle, bundle.folder
+        # types reported as one (detector_runtime.yaml `merge`): applied to the model's OUTPUT, never to the model
+        self.merge = {k: tuple(v) for k, v in (merge or {}).items()}
+        self.info = getattr(bundle.predict_mod, "INFO", {})
+        missing = [k for k in self.merge if k not in self.info]
+        if missing:
+            raise ValueError(f"detector_runtime merge: the bundle's labels.json has no entry for {', '.join(missing)}")
         self.margin, self.pv_houses = margin, pv_houses
         self.constant_run_id: str | None = manifest.get("constant_model_run_id")
         self.model_version = f"{manifest.get('model_version_prefix', 'xgb-v3')}-{bundle.cfg.get('framework_version', 'unknown')}"
@@ -170,7 +178,13 @@ class V3Plugin:
         self.node_col, self.time_col = "house_id", "timestamp"
         self._lime = None
 
+    def _merged(self, r: pd.Series) -> pd.Series:
+        """The row with its active types reported under their merged names (the probabilities, the primary label SHAP
+        and LIME explain, and the confidence stay the model's)."""
+        return merge_row(r, self.info, self.merge) if self.merge and r["anomalies"] != "normal" else r
+
     def _verdict(self, r: pd.Series) -> dict:
+        r = self._merged(r)
         if r["anomalies"] == "normal":
             ts = pd.Timestamp(r["timestamp"]).tz_localize(ZoneInfo(self.tz))
             probs = folded_probs(r)           # the model's own answer for a normal step too: shown on every house
@@ -201,7 +215,7 @@ class V3Plugin:
         return {"artifact_id": f"X-{v['incident_id']}-{method}", "incident_id": v["incident_id"],
                 "node_id": v["node_id"], "model_run_id": v["model_run_id"], "method": method,
                 "method_version": f"{method}-{self.model_version}",
-                "target": f"{r['primary_anomaly']} ({v['label']})", "attributions": items,
+                "target": f"{merge_label(r['primary_anomaly'], self.merge)} ({v['label']})", "attributions": items,
                 "background": background, "fidelity": fidelity, "stability": None, "limits": limits,
                 "input_hash": self._features_hash(r),
                 "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
@@ -229,7 +243,7 @@ class V3Plugin:
         return out
 
 
-def open_raw_stream(manifest: dict, dcfg: dict, folder: Path):
+def open_raw_stream(manifest: dict, dcfg: dict, folder: Path, merge: dict | None = None):
     """(plugin, source) over the dataset config's measurement source, after the leakage gate (`leakage_gate`: refuse |
     warn; `skip` only for the audit command itself, which is what writes the gate's file)."""
     from ...data.feeder_data import FeederData
@@ -241,7 +255,7 @@ def open_raw_stream(manifest: dict, dcfg: dict, folder: Path):
     inv = measured.inventory
     pv_kwp = {str(r.house_id): float(r.pv_kwp) for r in inv.itertuples() if bool(r.has_pv) and float(r.pv_kwp) > 0}
     plugin = V3Plugin(manifest, dcfg["grid"]["timezone"], bundle, margin=float(manifest["unresolved_margin"]),
-                      pv_houses=set(pv_kwp))
+                      pv_houses=set(pv_kwp), merge=merge)
     plugin.gate = gate
     return plugin, RawStreamSource(measured, bundle, int(manifest["history_steps"]), pv_kwp)
 

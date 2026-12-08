@@ -104,6 +104,10 @@ ACTIONS = {
                            "Recalibrate sensor / CT; approve correction factor"),
     "voltage_sensor_fault": ("Flag; quarantine voltage channel; compare with neighbours / transformer voltage.",
                              "Recalibrate voltage sensor; approve correction"),
+    # the four sensor types reported as one by the platform (services detector/merge.py): drift, noise, current bias,
+    # voltage sensor fault. Not a model label: the model keeps its 14; this is the text of the merged output.
+    "sensor_fault": ("Flag; advisory estimate or correction on a separate channel (raw kept); quarantine the voltage channel only if the voltage evidence points to it (compare with neighbours / transformer voltage).",
+                     "Recalibrate or replace the meter, CT or voltage sensor; approve any correction"),
     "falsified_under_report": ("Flag ONLY; keep evidence (energy-balance gap, residual trend); never conclude theft.",
                                "Field inspection under the legal procedure (STEG); billing correction"),
     "falsified_replay": ("Flag; quarantine channel (exact 24 h match); notify security.",

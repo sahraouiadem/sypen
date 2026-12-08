@@ -12,6 +12,12 @@
    named, never scored as 0. The scores reported at training are shown beside ours (v4 reports validation scores).
 3. Hard negatives (v4): normal events made to look like faults (2_labels/hard_negatives.csv). One raised an alarm
    when any step of its window on its house was flagged.
+
+    python -m energymind_services.benchmark.detector_eval --merge   # -> results/detector/v4_test_merged.json
+   The platform reports four types as one (`merge:` in detector_runtime.yaml; detector/merge.py). The same predictions
+   are re-scored with no retuning and no new threshold: a merged type is active at a step iff ANY of its members' own
+   flags (each member's validation-tuned threshold) is active, and the truth is relabelled the same way. The file
+   carries `merged` and a `before` block with the members' rows, so a report can show before and after.
 """
 from __future__ import annotations
 
@@ -25,11 +31,60 @@ from ..detector.runtime.open import bundle_folder, runtime_config
 from ..settings import ROOT, load_dataset_config
 
 RESULTS = ROOT.parent / "results" / "detector"
+MERGED_SUFFIX = "_merged"
 
 
 def out_path(cfg: dict) -> Path:
     """results/detector/<v3|v4>_test.json, from the dataset's name (dataset-v4 -> v4_test.json)."""
     return RESULTS / f"{cfg['name'].removeprefix('dataset-')}_test.json"
+
+
+def out_path_merged(cfg: dict) -> Path:
+    """results/detector/<v3|v4>_test_merged.json next to the per-type file (which a merged run never touches)."""
+    p = out_path(cfg)
+    return p.with_name(p.stem + MERGED_SUFFIX + p.suffix)
+
+
+def merge_predictions(pred: pd.DataFrame, merge: dict) -> pd.DataFrame:
+    """The predictions with each step's active types merged: a merged type is active iff any member is."""
+    from ..detector.merge import merge_active
+    cache = {a: "|".join(merge_active([t for t in a.split("|") if t != "normal"], merge)) or "normal"
+             for a in pred["anomalies"].unique()}
+    return pred.assign(anomalies=pred["anomalies"].map(cache))
+
+
+def merge_truth(truth: pd.DataFrame, merge: dict) -> pd.DataFrame:
+    """The truth with each member's label renamed to the merged type (a step that carries two members is one step of
+    the merged type: scoring compares sets of (step, house, type))."""
+    from ..detector.merge import merge_label
+    return truth.assign(anomaly_type=truth["anomaly_type"].map(lambda t: merge_label(t, merge)))
+
+
+def merged_types(types: list[str], disabled: list[str], merge: dict) -> tuple[list[str], list[str]]:
+    """The model's types as reported after the merge, and the disabled ones among them: a merged type is disabled only
+    when every one of its members is (a disabled member simply never fires)."""
+    from ..detector.merge import merge_label
+    names = list(dict.fromkeys(merge_label(t, merge) for t in types))
+    off = [n for n in names if all(t in disabled for t in types if merge_label(t, merge) == n)]
+    return names, off
+
+
+def score_merged(pred: pd.DataFrame, truth: pd.DataFrame, *, types: list[str], disabled: list[str], merge: dict) -> dict:
+    """score_steps over the merged predictions and the relabelled truth."""
+    names, off = merged_types(types, disabled, merge)
+    return score_steps(merge_predictions(pred, merge), merge_truth(truth, merge), types=names, disabled=off)
+
+
+def or_of_thresholds_differs(pred: pd.DataFrame, labels: list[str], th: list[float], members: list[str]) -> int:
+    """Steps where 'any member's p >= its threshold' disagrees with the merged flag taken from the `anomalies` column.
+    They can differ only because the detector lists at most its two strongest flags per step (v4_predict.combine).
+    Needs the p_<type> columns of the predictions."""
+    flag = None
+    for t in members:
+        on = pred[f"p_{t}"].to_numpy() >= float(th[labels.index(t)])
+        flag = on if flag is None else (flag | on)
+    listed = pred["anomalies"].map(lambda a: any(x in members for x in a.split("|"))).to_numpy()
+    return int((flag != listed).sum())
 
 
 def score_hard_negatives(pred: pd.DataFrame, hn: pd.DataFrame) -> dict:
@@ -122,19 +177,71 @@ def predict(cfg: dict, rt: dict, blocks) -> pd.DataFrame:
     for _, a, b in blocks:
         for day in pd.date_range(a, b, freq="1D", inclusive="left"):        # the runtime's own 1-day chunk
             rows = source.rows(day, min(day + pd.Timedelta(days=1), b))
-            parts.append(rows[["timestamp", "house_id", "anomalies"]])
+            parts.append(rows[["timestamp", "house_id", "anomalies", *[c for c in rows.columns if c.startswith("p_")]]])
     return pd.concat(parts, ignore_index=True)
 
 
+def write_merged(cfg: dict, rt: dict, mcfg: dict, pred: pd.DataFrame, truth: pd.DataFrame, blocks, before: dict) -> None:
+    """The merged re-score of the predictions `main` made (`before` is their per-type score), written beside, not over,
+    the per-type file."""
+    from ..detector.merge import configured_merge
+    merge = {k: list(v) for k, v in configured_merge(rt).items()}
+    if not merge:
+        raise SystemExit("--merge: the runtime config declares no `merge` (detector_runtime.yaml)")
+    types, disabled = list(mcfg["labels"]), list(mcfg.get("disabled_labels") or [])
+    s = score_merged(pred, truth, types=types, disabled=disabled, merge=merge)
+    members = sorted({t for v in merge.values() for t in v}, key=types.index)
+    hn_file = Path(cfg["layout"]["root_abs"]) / "2_labels" / "hard_negatives.csv"
+    if hn_file.exists():
+        hn = pd.read_csv(hn_file)
+        s["hard_negatives"] = score_hard_negatives(merge_predictions(pred, merge), hn[hn["split"] == "test"])
+    reference = out_path(cfg)
+    same = None
+    if reference.exists():                 # the unmerged scores of this run are the ones in v4_test.json
+        ref = json.loads(reference.read_text(encoding="utf-8"))
+        same = all(abs((before["per_type"][t]["f1"] or 0) - (ref["per_type"][t]["f1"] or 0)) < 1e-9 for t in members)
+    th = list(mcfg["thresholds"])
+    reported = mcfg.get("test_scores") or {"macro_f1": mcfg.get("validation_macro_f1"),
+                                           "false_alarms_per_house_day": mcfg.get("validation_false_alarms_per_house_day"),
+                                           "on": "validation blocks (the teammate has not read the test blocks)"}
+    report = {"dataset": cfg["name"], "model": mcfg["model"], "blocks": [b for b, _, _ in blocks],
+              "houses": int(pred["house_id"].nunique()), **s, "training_report": reported,
+              "merged": merge,
+              "before": {"per_type": {t: before["per_type"][t] for t in members}, "macro_f1": before["macro_f1"],
+                         "types": len(types), "matches_per_type_file": same},
+              "merge_method": "a merged type is active at a step iff any member's own flag is active (each member's "
+                              "validation-tuned threshold, the detector's `anomalies`); the truth is relabelled the same "
+                              "way; no threshold or model changed. Macro F1 is over the merged types.",
+              "or_of_thresholds_differs_steps": {k: or_of_thresholds_differs(pred, types, th, v)
+                                                 for k, v in merge.items()},
+              "note": "computed by our scripts from the platform's own streaming runtime on the test blocks; labels "
+                      "opened only after every step was scored. Simulated feeder, injected anomalies: not field "
+                      "performance."}
+    out = out_path_merged(cfg)
+    out.write_text(json.dumps(report, indent=1, default=str), encoding="utf-8", newline="\n")
+    for k in merge:
+        r = s["per_type"][k]
+        print(f"{k}: P {r['precision']:.3f} R {r['recall']:.3f} F1 {r['f1']:.3f}, events found {r['events_found']}/"
+              f"{r['events']}")
+    print(f"macro F1 {before['macro_f1']:.3f} ({len(types)} types) -> {s['macro_f1']:.3f} ({len(s['per_type'])} types)"
+          f", false alarms {s['false_alarms_per_house_day']:.3f}/house-day -> {out}")
+
+
 def main() -> None:
-    argparse.ArgumentParser(description=__doc__.split("\n\n")[0]).parse_args()
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--merge", action="store_true",
+                    help="re-score with the runtime config's merged types (-> <dataset>_test_merged.json)")
+    args = ap.parse_args()
     from .v3_labels import read_v3_labels
     cfg, rt = load_dataset_config(), runtime_config()
     mcfg = json.loads((bundle_folder(rt["plugin"]) / "model" / "model_config.json").read_text(encoding="utf-8"))
     blocks = test_blocks(cfg)
     pred = predict(cfg, rt, blocks)                                        # 1. predictions, no label open
     truth = read_v3_labels(cfg, splits=("labels_test.csv",))               # 2. only now the labels
-    s = score_steps(pred, truth, types=list(mcfg["labels"]), disabled=list(mcfg.get("disabled_labels") or []))
+    types, disabled = list(mcfg["labels"]), list(mcfg.get("disabled_labels") or [])
+    s = score_steps(pred, truth, types=types, disabled=disabled)
+    if args.merge:
+        return write_merged(cfg, rt, mcfg, pred, truth, blocks, s)
     hn_file = Path(cfg["layout"]["root_abs"]) / "2_labels" / "hard_negatives.csv"
     if hn_file.exists():                                                   # 3. v4's hard negatives
         hn = pd.read_csv(hn_file)

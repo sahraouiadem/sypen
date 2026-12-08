@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from ..detector.v3_verdict import TYPES
+from ..detector.v3_verdict import DERIVED, TYPES
 
 SPLITS = ("labels_train.csv", "labels_validation.csv", "labels_test.csv")
 STEP = pd.Timedelta(minutes=15)
@@ -68,7 +68,7 @@ def read_v3_labels(cfg: dict, splits=SPLITS) -> pd.DataFrame:
     """Every labelled (step, house, type): timestamp (naive), house_id, is_anomaly = 1, anomaly_type, event_id. A step
     with two types gives two rows; v3 numbers them event_id_1 / event_id_2 in its type-column order."""
     parts = []
-    types = list(TYPES)
+    types = [t for t in TYPES if t not in DERIVED]          # the labels have the model's columns, not the merged type
     for name in splits:
         lab = pd.read_csv(_dir(cfg) / name, parse_dates=["timestamp"])
         lab = lab[lab["n_labels"] > 0]

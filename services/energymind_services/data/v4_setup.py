@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from ..detector.v3_verdict import TYPES
+from ..detector.v3_verdict import DERIVED, TYPES
 from ..settings import CONFIGS, load_dataset_config
 from .v3_setup import FEEDER_INVENTORY, METER_CALIBRATION, V3_EQUIPMENT, v3_inventory
 
@@ -42,7 +42,7 @@ def _labels(inj: Path, out: Path) -> None:
     _csv(faults.groupby("label").agg(category=("category", "first"), events=("event_id", "count"))
          .reset_index().rename(columns={"label": "anomaly"}), out / "anomaly_types.csv")
     lab = pd.read_parquet(inj / "labels.parquet")
-    cols = ["timestamp", "house_id", "split", "block", "anomalies", "n_labels", *TYPES, "event_id_1", "event_id_2"]
+    cols = ["timestamp", "house_id", "split", "block", "anomalies", "n_labels", *[t for t in TYPES if t not in DERIVED], "event_id_1", "event_id_2"]
     for split, name in LABEL_FILES.items():
         _csv(lab.loc[lab["split"] == split, cols], out / name)
     cal = lab.groupby("block").agg(split=("split", "first"), start=("timestamp", "min"), end=("timestamp", "max"))

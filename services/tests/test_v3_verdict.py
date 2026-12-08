@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 
 from energymind_contracts import VerdictV1
-from energymind_services.detector.v3_verdict import TYPES, to_verdict
+from energymind_services.detector.v3_verdict import DERIVED, TYPES, to_verdict
 
 BUNDLE = Path(__file__).resolve().parents[2] / "detector" / "bundle"
 LABELS = json.loads((BUNDLE / "model" / "model_config.json").read_text())["labels"]
@@ -67,9 +67,9 @@ def test_grid_only_house_has_no_battery_channel():
 
 
 def test_every_v3_type_is_mapped_and_hypotheses_are_contract_kinds():
-    assert set(TYPES) == set(LABELS)
-    for t in LABELS:
-        v = to_verdict(row(anomalies=t, **{f"p_{t}": 0.8}), **KW)
+    assert set(TYPES) - DERIVED == set(LABELS)           # the model's classes; sensor_fault is derived by the merge
+    for t in [*LABELS, "sensor_fault"]:
+        v = to_verdict(row(anomalies=t, **({f"p_{t}": 0.8} if t in LABELS else {"p_meter_noise": 0.8})), **KW)
         VerdictV1.model_validate(v)
 
 

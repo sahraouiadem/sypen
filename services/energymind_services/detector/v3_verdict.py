@@ -34,7 +34,14 @@ TYPES: dict[str, tuple[str, list[str], list[str]]] = {
     "voltage_sensor_fault": (MEASUREMENT, ["sensor_bias:v", "sensor_scale:v"], ["v"]),
     "falsified_under_report": (MEASUREMENT, ["falsified_reporting"], ["p"]),
     "falsified_replay": (MEASUREMENT, ["delay_or_replay"], ["p"]),
+    # the four sensor types reported as one (merge.py, configs/detector_runtime.yaml `merge`): the causes and channels of
+    # the four together. The four entries above stay, so old data and the model's own columns still load.
+    "sensor_fault": (MEASUREMENT, ["sensor_drift:p", "sensor_noise:p", "sensor_bias:i", "sensor_bias:v",
+                                   "sensor_scale:v"], ["p", "i", "v"]),
 }
+# types derived from the model's output by the merge: the model has no p_<type> column for them, and their probability
+# is already in the members' columns (counting it again would change the family folding)
+DERIVED = frozenset({"sensor_fault"})
 STEP = timedelta(minutes=15)
 
 
@@ -43,6 +50,8 @@ def cause_probs(row: pd.Series) -> dict[str, float]:
     to, channel dropped), plus "normal": the agent's starting point when it weighs the evidence (design 2026-11-28)."""
     out: dict[str, float] = {}
     for t, (_, hyps, _) in TYPES.items():
+        if t in DERIVED:
+            continue
         kind = hyps[0].split(":")[0]
         out[kind] = out.get(kind, 0.0) + float(row[f"p_{t}"])
     out["normal"] = max(0.0, 1.0 - sum(out.values()))
@@ -51,8 +60,8 @@ def cause_probs(row: pd.Series) -> dict[str, float]:
 
 
 def folded_probs(row: pd.Series) -> list[float]:
-    meas = sum(float(row[f"p_{t}"]) for t, (fam, _, _) in TYPES.items() if fam == MEASUREMENT)
-    phys = sum(float(row[f"p_{t}"]) for t, (fam, _, _) in TYPES.items() if fam == PHYSICAL)
+    meas = sum(float(row[f"p_{t}"]) for t, (fam, _, _) in TYPES.items() if fam == MEASUREMENT and t not in DERIVED)
+    phys = sum(float(row[f"p_{t}"]) for t, (fam, _, _) in TYPES.items() if fam == PHYSICAL and t not in DERIVED)
     p = [max(0.0, 1.0 - meas - phys), meas, phys]
     s = sum(p)
     p = [round(x / s, 6) for x in p]
@@ -101,7 +110,9 @@ def to_verdict(row: pd.Series, *, tz: ZoneInfo, model_version: str, run_id: str,
         "top_features": [{"feature": s["feature"], "contribution": float(s["shap"])} for s in shap],
         "explanation": str(row.get("shap_top") or ""),
         "physics_checks": [], "missing": [], "proposed_action": "",
-        "window": {"detector": {"types": active, "category": str(row.get("category") or ""),
+        "window": {"detector": {"types": active, **({"merged_from": str(row["anomalies_raw"]).split("|")}
+                                                      if row.get("anomalies_raw") else {}),
+                                "category": str(row.get("category") or ""),
                                 "suggests": str(row.get("agent_action") or ""),
                                 "human": str(row.get("needs_human") or ""),
                                 "teammate_confidence": float(row.get("confidence") or 0.0),
@@ -114,4 +125,4 @@ def to_verdict(row: pd.Series, *, tz: ZoneInfo, model_version: str, run_id: str,
     }
 
 
-__all__ = ["MEASUREMENT", "PHYSICAL", "TYPES", "folded_probs", "to_verdict"]
+__all__ = ["DERIVED", "MEASUREMENT", "PHYSICAL", "TYPES", "folded_probs", "to_verdict"]

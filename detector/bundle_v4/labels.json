@@ -83,6 +83,13 @@
   "agent_action": "Flag; quarantine voltage channel; compare with neighbours / transformer voltage.",
   "human_decision": "Recalibrate voltage sensor; approve correction"
  },
+ "sensor_fault": {
+  "category": "sensor_problem",
+  "category_text": "SENSOR / DATA PROBLEM - physical state unchanged",
+  "house_type": "A+B",
+  "agent_action": "Flag; advisory estimate or correction on a separate channel (raw kept); quarantine the voltage channel only if the voltage evidence points to it (compare with neighbours / transformer voltage).",
+  "human_decision": "Recalibrate or replace the meter, CT or voltage sensor; approve any correction"
+ },
  "falsified_under_report": {
   "category": "data_manipulation",
   "category_text": "DATA MANIPULATION (deliberate) - physical state unchanged",

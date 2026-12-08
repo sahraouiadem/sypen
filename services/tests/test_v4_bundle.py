@@ -99,3 +99,28 @@ def test_lime_uses_the_v4_background(v4):
     art = plugin.explain(flagged, ["lime"])[0]
     ExplanationArtifact.model_validate(art)
     assert art["method"] == "lime" and art["attributions"]
+
+@needs_v4
+def test_the_live_verdict_reports_the_four_sensor_types_as_sensor_fault(v4):
+    """The platform config merges meter_drift, meter_noise, meter_bias_current and voltage_sensor_fault: what is posted
+    and what SHAP explains is `sensor_fault`; the label, confidence and probabilities are the model's, unchanged."""
+    plugin, source = v4
+    four = ("meter_drift", "meter_noise", "meter_bias_current", "voltage_sensor_fault")
+    assert plugin.merge == {"sensor_fault": four}
+    rows = source.rows(pd.Timestamp("2018-02-12"), pd.Timestamp("2018-02-14"))
+    alarms = rows[rows["anomalies"] != "normal"]
+    for _, x in alarms.iterrows():                                  # no posted verdict names one of the four
+        assert not set(plugin.score(x.to_frame().T)[0]["window"]["detector"]["types"]) & set(four)
+    r = alarms.iloc[0].copy()                                       # a real row, its flags set to two sensor types
+    r["anomalies"], r["primary_anomaly"] = "meter_drift|meter_noise", "meter_drift"
+    v = plugin.score(r.to_frame().T)[0]
+    VerdictV1.model_validate(v)
+    assert v["window"]["detector"]["types"] == ["sensor_fault"] and v["label"] == "measurement_problem"
+    merged, plugin.merge = plugin.merge, {}
+    try:
+        old = plugin.score(r.to_frame().T)[0]
+    finally:
+        plugin.merge = merged
+    assert old["window"]["detector"]["types"] == ["meter_drift", "meter_noise"]
+    assert (v["label"], v["confidence"], v["probs"]) == (old["label"], old["confidence"], old["probs"])
+    assert plugin.explain(r.to_frame().T, ["shap"])[0]["target"].startswith("sensor_fault (")

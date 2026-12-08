@@ -25,6 +25,27 @@ from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
 from .evidence import last_version, load_case, load_impact
 
 
+def detector_results_path() -> Path:
+    """The detector's measured test result (services benchmark.detector_eval): the stack's source (run_stack sets
+    EM_DETECTOR_RESULTS), else v4's."""
+    from ..infra.paths import RESULTS_DIR
+    return Path(os.environ.get("EM_DETECTOR_RESULTS") or RESULTS_DIR.parent / "detector" / "v4_test.json")
+
+
+def detector_macro_f1() -> str:
+    """The macro F1 on the test blocks, read from the results file (never typed here); '(not measured here)' without it."""
+    try:
+        return f"{float(json.loads(detector_results_path().read_text(encoding='utf-8'))['macro_f1']):.2f}"
+    except (OSError, ValueError, KeyError, TypeError):
+        return "(not measured here)"
+
+
+def noosphere_shared() -> list[dict]:
+    """NOOSPHERE's `shared` entries with the measured numbers filled in from the results files."""
+    return [{**e, "example": e["example"].format(macro_f1=detector_macro_f1())} if "{macro_f1}" in e["example"] else e
+            for e in NOOSPHERE["shared"]]
+
+
 # What sites share in the noosphere, what stays local and why, how a lesson travels (challenge goal 4).
 NOOSPHERE = {
     "shared": [
@@ -37,7 +58,7 @@ NOOSPHERE = {
          "example": "the voltage-law tolerance learned on clean data for this feeder's cables"},
         {"kind": "detector_bundle", "what": "A model bundle with its leakage audit and its "
          "scores measured on held-out data.",
-         "example": "our XGBoost detector, 0 suspect features, macro F1 0.73 on blocks it never trained on"},
+         "example": "our XGBoost detector, 0 suspect features, macro F1 {macro_f1} on blocks it never trained on"},
     ],
     "local": [
         {"what": "The raw readings of every meter", "why": "they reveal what people do at home (presence, "
@@ -368,7 +389,7 @@ def build_router(engine, store, audit, settings, require, ports, cfg_path: str |
         return {
             "site": {"feeder": f.get("feeder") or "FDR-1", "houses": len(f.get("houses") or []),
                      "snapshot": f.get("snapshot")},
-            **NOOSPHERE,
+            **{**NOOSPHERE, "shared": noosphere_shared()},
             "package": shareable_package(settings),
             "cards": lib.get("cards", []), "retrievals": lib.get("retrievals", []),
             "library": {"available": lib.get("available"), "why": lib.get("why")},
@@ -391,7 +412,7 @@ def build_router(engine, store, audit, settings, require, ports, cfg_path: str |
         path = Path(os.environ.get("EM_AGENT_RESULTS") or RESULTS_DIR / "ml_impact_agent.json")
         # the detector measured by our scripts on the test blocks (services benchmark.detector_eval): the stack's
         # source (run_stack sets EM_DETECTOR_RESULTS), else v4's
-        det = Path(os.environ.get("EM_DETECTOR_RESULTS") or RESULTS_DIR.parent / "detector" / "v4_test.json")
+        det = detector_results_path()
         detector = json.loads(det.read_text(encoding="utf-8")) if det.exists() else None
         # what running the agent costs, measured from its audit (services benchmark.running_cost)
         rc = Path(os.environ.get("EM_RUNNING_COST") or RESULTS_DIR / "running_cost.json")
