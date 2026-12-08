@@ -295,6 +295,18 @@ def test_a_demo_stream_starts_at_a_scenario_through_the_platform(tmp_path, monke
     assert sent[-1] == ("POST", "replay/start", {"scenario": "S1"})
 
 
+def test_the_house_tiers_pass_through_and_a_dataset_without_them_is_a_404(tmp_path, monkeypatch):
+    import httpx
+    table = [{"house_id": "house_01", "tier": "easy", "type": "A"}]
+    answer = {"v": _Resp(200, table)}
+    monkeypatch.setattr(httpx, "request", lambda method, url, **kw: answer["v"])
+    c = _replay_client(tmp_path, "http://replay.test")
+    assert c.get("/v1/platform/replay/houses", headers=OPR).json() == table
+    answer["v"] = _Resp(404, {"detail": "this dataset declares no house tiers"})
+    r = c.get("/v1/platform/replay/houses", headers=OPR)
+    assert r.status_code == 404 and "no house tiers" in r.json()["detail"]
+
+
 # ---------------------------------------------------------------- record the true cause (live clock plan Task 4)
 def test_recording_the_true_cause_makes_a_candidate_card(app_client):
     app_client.post("/v1/verdicts", json=verdict_body(), headers=DET)

@@ -12,7 +12,8 @@ import Logo from "./Logo";
 const NAV: Record<Space, { label: string; href: string }[]> = {
   steg: [
     { label: "Live neighbourhood", href: "/steg/" }, { label: "Cases", href: "/steg/cases/" }, { label: "Noosphere", href: "/steg/noosphere/" },
-    { label: "Client requests", href: "/steg/requests/" }, { label: "History", href: "/steg/history/" },
+    { label: "Client requests", href: "/steg/requests/" }, { label: "Work orders", href: "/steg/workorders/" },
+    { label: "History", href: "/steg/history/" }, { label: "Test lab", href: "/steg/lab/" },
   ],
   manager: [{ label: "Security", href: "/manager/" }, { label: "Cases", href: "/steg/cases/" }, { label: "Results", href: "/manager/results/" }],
   customer: [{ label: "My home", href: "/customer/" }, { label: "Messages & requests", href: "/customer/messages/" }, { label: "My equipment", href: "/customer/equipment/" }],

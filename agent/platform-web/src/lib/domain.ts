@@ -75,3 +75,11 @@ export function dataClock(iso?: string | null): string {
   const d = new Date(String(iso || "").slice(0, 19));
   return Number.isNaN(d.getTime()) ? "" : d.toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 }
+
+// Work order statuses and the moves a person may make, mirrored once from TRANSITIONS in
+// agent/energymind_agent/coordination/workorders.py (the service stays the judge: a refused move answers 409).
+export const WO_STATUS: Record<string, { name: string; tone: "info" | "brand" | "ok" | "neutral" }> = {
+  open: { name: "Open", tone: "info" }, in_progress: { name: "In progress", tone: "brand" },
+  done: { name: "Done", tone: "ok" }, cancelled: { name: "Cancelled", tone: "neutral" },
+};
+export const WO_NEXT: Record<string, string[]> = { open: ["in_progress", "done", "cancelled"], in_progress: ["done", "cancelled"], done: [], cancelled: [] };

@@ -77,3 +77,26 @@ export type Series = { t: (number | string)[]; main_kw: (number | null)[]; check
   phases: { L1: (number | null)[]; L2: (number | null)[]; L3: (number | null)[] } | null; band: [number, number] };
 export type TrafoSeries = { t: (number | string)[]; loading_pct: (number | null)[] | null; voltage_v: (number | null)[] | null; rating_kva: number | null;
   band: [number, number]; missing?: Record<string, string>; window?: { end?: string; end_source?: string } };
+
+export type WorkOrder = {
+  work_order_id: string; investigation_id: string | null; incident_id: string; incident_version: number; action: string;
+  node_id: string; who: string; what: string; where: string; due: string; checklist: string[]; status: string;
+  outcome_note: string; approver_id: string; created_at: string; updated_at: string;
+};
+export type WorkOrders = { work_orders: WorkOrder[]; counts: Record<string, number> };
+
+/** GET /v1/platform/pipeline: a count the services cannot give is null, with the reason beside it. */
+export type Pipeline = {
+  stream: { scored_steps: number | null; houses: number | null; reason: string | null };
+  detect: { alarms: number };
+  investigate: { open: number; done: number };
+  decide: { awaiting: number; approved: number; rejected: number; overridden: number };
+  share: { candidates: number | null; sealed: number | null; retrieved: number | null; reason: string | null };
+};
+
+export type HouseTier = { house_id: string; tier: string; type: string };
+export type Fault = { fault: string; description: string };
+export type Injection = {
+  injection_id: string; house: string; fault: string | null; description: string | null; data_start: string; status: string;
+  flagged: boolean | null; investigation_ids: string[]; error: string | null;
+};

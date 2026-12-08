@@ -641,6 +641,11 @@ def build_router(engine, store, audit, settings, require, ports, cfg_path: str |
         """The testbed's public scenario catalogue (no window, no truth); 404 on a dataset that declares none."""
         return _replay("GET", "/v1/replay/scenarios")
 
+    @r.get("/v1/platform/replay/houses", dependencies=see)
+    def replay_houses():
+        """Each house's tier and type from the testbed (public, no truth); 404 on a dataset that declares none."""
+        return _replay("GET", "/v1/replay/houses")
+
     @r.post("/v1/platform/replay/stop", dependencies=read)
     def replay_stop():
         return _replay("POST", "/v1/replay/stop")
