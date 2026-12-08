@@ -184,8 +184,8 @@ def build_router(engine, store, audit, settings, require, ports, cfg_path: str |
 
     # the Next.js export: a real file, else `<path>.html` / `<path>/index.html` (its routes), else index.html for a path
     # without an extension (client-side routing); a missing asset (has an extension) stays a 404
-    @r.get("/platform", include_in_schema=False)
-    @r.get("/platform/{path:path}", include_in_schema=False)
+    @r.api_route("/platform", methods=["GET", "HEAD"], include_in_schema=False)
+    @r.api_route("/platform/{path:path}", methods=["GET", "HEAD"], include_in_schema=False)     # Next prefetches with HEAD
     def next_app(path: str = ""):
         root = NEXT.resolve()
         base = (root / path).resolve()

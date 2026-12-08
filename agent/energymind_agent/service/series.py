@@ -25,32 +25,47 @@ def window_end(settings, clock) -> tuple[datetime, str]:
     return clock.now(), "clock"
 
 
+def store_offset(settings) -> timedelta:
+    """live time - dataset time of the measurement store (the feeder maps its dataset anchor to its own start; it
+    reports the shift on /readyz). The replay position is dataset time, the store answers in live time."""
+    url = settings.feeder_url
+    if not url:
+        return timedelta(0)
+    try:
+        r = httpx.get(url.rstrip("/") + "/readyz", timeout=settings.http_timeout_s)
+        return timedelta(seconds=float(r.json().get("replay_offset_s") or 0)) if r.is_success else timedelta(0)
+    except (httpx.TransportError, ValueError):
+        return timedelta(0)
+
+
 def hours_of(hours: int | None, scfg: dict) -> int:
     return max(1, min(hours or scfg["hours_default"], scfg["hours_max"]))
 
 
 def fetch(ports, scope, settings, clock, scfg, live, meter: str, node: str, channels: list[str], hours: int):
-    """(MeasurementBatch, start, end, end_source) for one meter over the window ending at the replay clock."""
+    """(MeasurementBatch, start, end, end_source, shift) for one meter over the window ending at the replay clock.
+    On the replay clock the store is asked in live time and `shift` brings its timestamps back to dataset time."""
     port = getattr(ports, "measurements", None)
     if port is None:
         raise HTTPException(503, "no measurement store configured (EM_FEEDER_URL)")
     end, src = window_end(settings, clock)
     start = end - timedelta(hours=hours)
+    shift = store_offset(settings) if src == "replay position" else timedelta(0)
     token = scope.issue("platform-series", 1, [node], None, ttl_s=live["scope_ttl_s"]) if scope else ""
     try:
-        batch = port.measurements(c.MeasurementQuery(meter_ids=[meter], channels=channels, start=start, end=end,
+        batch = port.measurements(c.MeasurementQuery(meter_ids=[meter], channels=channels, start=start + shift, end=end + shift,
                                                      scope_token=token))
     except Exception as exc:  # noqa: BLE001 - the store's own words, not a stack trace
         raise HTTPException(503, f"measurement store unavailable ({type(exc).__name__}: "
                                  f"{str(getattr(exc, 'message', exc))[:160]})") from None
-    return batch, start, end, src
+    return batch, start, end, src, shift
 
 
 class Grid:
     """The series of one batch on one time axis (the union of their timestamps); a missing value stays None."""
 
-    def __init__(self, batch: c.MeasurementBatch):
-        self.by = {(s.channel, s.phase): {t: v for t, v in zip(s.timestamps, s.values)} for s in batch.series}
+    def __init__(self, batch: c.MeasurementBatch, shift: timedelta = timedelta(0)):
+        self.by = {(s.channel, s.phase): {t - shift: v for t, v in zip(s.timestamps, s.values)} for s in batch.series}
         self.unit = {(s.channel, s.phase): s.unit for s in batch.series}
         self.cadence_s = next((s.cadence_s for s in batch.series if s.cadence_s), None)
         self.axis = sorted({t for d in self.by.values() for t in d})
@@ -101,9 +116,9 @@ def house_series(ports, scope, settings, clock, pcfg: dict, house: str, hours: i
     scfg = pcfg["series"]
     h = hours_of(hours, scfg)
     channels = sorted(set(scfg["house_channels"].values()))
-    batch, start, end, src = fetch(ports, scope, settings, clock, scfg, pcfg["live"], f"meter:{house}", house,
-                                   channels, h)
-    return house_payload(Grid(batch), house, scfg,
+    batch, start, end, src, shift = fetch(ports, scope, settings, clock, scfg, pcfg["live"], f"meter:{house}", house,
+                                          channels, h)
+    return house_payload(Grid(batch, shift), house, scfg,
                          {"start": start.isoformat(), "end": end.isoformat(), "end_source": src, "hours": h})
 
 
@@ -127,9 +142,9 @@ def transformer_series(ports, scope, settings, clock, pcfg: dict, probe: str, ho
     rating = (on or (trafos[0] if trafos else None) or {}).get("sn_kva")
     ch = scfg["boundary_channels"]
     h = hours_of(hours, scfg)
-    batch, start, end, src = fetch(ports, scope, settings, clock, scfg, pcfg["live"], meter, probe,
-                                   sorted(set(ch.values())), h)
-    g = Grid(batch)
+    batch, start, end, src, shift = fetch(ports, scope, settings, clock, scfg, pcfg["live"], meter, probe,
+                                          sorted(set(ch.values())), h)
+    g = Grid(batch, shift)
     missing = {}
     loading = g.col(ch["loading"], "total", scfg["loading_fraction_to_pct"])
     volts = g.col(ch["voltage"], "total")

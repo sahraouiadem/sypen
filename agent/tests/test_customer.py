@@ -198,6 +198,25 @@ def test_the_window_ends_at_the_replay_position(tmp_path, monkeypatch):
     assert d["t"][-1].startswith("2018-02-14T09:00:00") and len(d["t"]) == 8
 
 
+def test_on_the_replay_clock_the_store_is_asked_in_live_time_and_answers_in_dataset_time(tmp_path, monkeypatch):
+    """The feeder maps its dataset anchor to its own start (live = data + replay_offset_s, on its /readyz)."""
+    import httpx
+    from datetime import datetime
+
+    class R:
+        status_code, is_success = 200, True
+        def __init__(self, url): self.url = url                         # noqa: E301
+        def json(self):                                                  # noqa: E301
+            return ({"replay_offset_s": 86400.0} if self.url.endswith("/readyz")
+                    else {"state": "running", "position": "2018-02-14T09:15:00+01:00"})
+    monkeypatch.setattr(httpx, "get", lambda url, **kw: R(url))
+    store = Store()
+    cl = build(tmp_path, store, replay_url="http://replay.test", replay_admin_key="admin-k", feeder_url="http://feeder.test")
+    d = cl.get(f"/v1/platform/houses/{HOUSE}/series", params={"hours": 2}, headers=OPR).json()
+    assert store.queries[-1].end == datetime.fromisoformat("2018-02-15T09:15:00+01:00")          # asked in live time
+    assert d["t"][-1].startswith("2018-02-14T09:00:00") and len(d["t"]) == 8                     # shown in dataset time
+
+
 def test_no_measurement_store_is_a_503(tmp_path):
     cl = build(tmp_path)
     cl.app.state.ports.measurements = None
@@ -364,6 +383,7 @@ def test_platform_serves_the_next_export(client, tmp_path, monkeypatch):
     js = client.get("/platform/_next/static/a.js")
     assert js.status_code == 200 and "javascript" in js.headers["content-type"] and "immutable" in js.headers["cache-control"]
     assert client.get("/platform/_next/static/missing.js").status_code == 404
+    assert client.head("/platform/_next/static/a.js").status_code == 200          # Next prefetches with HEAD
     assert client.get("/platform/../app.py").status_code == 404
     assert client.get("/platform/%2e%2e/%2e%2e/app.py").status_code == 404
 
