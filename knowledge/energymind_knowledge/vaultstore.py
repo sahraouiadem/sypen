@@ -294,6 +294,7 @@ class PostgresVaultStore:
     def ledger_tamper(self, index):
         """Demo only: an out-of-band edit of one entry, as an intruder with database access would make."""
         with self._connect() as conn:
+            conn.execute("SET LOCAL noosphere.demo_tamper = 'on'")     # the append-only trigger lets this one edit through
             conn.execute("UPDATE noosphere.ledger SET body = jsonb_set(body, '{tampered}', 'true'::jsonb)"
                          " WHERE idx=%s", (index,))
             conn.commit()

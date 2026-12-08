@@ -57,3 +57,15 @@ CREATE TABLE IF NOT EXISTS noosphere.alerts (
 );
 
 CREATE INDEX IF NOT EXISTS alerts_open ON noosphere.alerts (acked_at) WHERE acked_at IS NULL;
+
+-- The ledger is append-only in the database too: UPDATE and DELETE are refused, except inside the transaction of the
+-- audited admin demo "edit a ledger row" (vaultstore.ledger_tamper sets noosphere.demo_tamper = on for itself only).
+CREATE OR REPLACE FUNCTION noosphere.ledger_append_only() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF coalesce(current_setting('noosphere.demo_tamper', true), '') = 'on' THEN
+        RETURN NEW;
+    END IF;
+    RAISE EXCEPTION 'noosphere.ledger is append-only (% refused)', TG_OP;
+END $$;
+CREATE OR REPLACE TRIGGER ledger_append_only BEFORE UPDATE OR DELETE ON noosphere.ledger
+    FOR EACH ROW EXECUTE FUNCTION noosphere.ledger_append_only();

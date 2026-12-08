@@ -88,3 +88,15 @@ def test_a_dsn_that_is_not_postgres_is_refused_and_an_unreachable_one_says_so():
         PostgresVaultStore("sqlite:///x.db")
     with pytest.raises(VaultUnavailable):
         PostgresVaultStore("postgresql://nobody:x@127.0.0.1:1/none", connect_timeout_s=1).setup()
+
+
+@pytest.mark.skipif(not PG, reason="EM_TEST_PG_DSN not set")
+def test_postgres_refuses_ledger_edits_outside_the_demo(store):
+    if isinstance(store, MemoryVaultStore):
+        pytest.skip("the trigger is PostgreSQL's")
+    import psycopg
+    store.ledger_append({"event": "read", "card_id": "N-1", "ts": "2026-12-08T09:30:00+00:00"})
+    for sql in ("UPDATE noosphere.ledger SET hash = 'x'", "DELETE FROM noosphere.ledger"):
+        with psycopg.connect(store.dsn) as conn, pytest.raises(psycopg.errors.RaiseException):
+            conn.execute(sql)
+    assert verify_chain(store.ledger_rows()) is None and len(store.ledger_rows()) == 1
