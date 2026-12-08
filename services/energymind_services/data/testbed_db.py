@@ -52,6 +52,13 @@ def role_dsn(role: str, env: dict[str, str] | None = None) -> str:
     return make_conninfo(**parts)
 
 
+def serves_testbed(cfg: dict) -> bool:
+    """True when the config reads the jury testbed's own schema. A PostgreSQL source on any other schema (an upload,
+    scripts/db/load_upload.py) has no manifest, no scenarios and no truth: those queries are the testbed's alone."""
+    m = cfg.get("measured") or {}
+    return m.get("format") == "postgres" and (m.get("postgres") or {}).get("readings", "testbed.readings").startswith("testbed.")
+
+
 def connect(dsn: str):
     return _psycopg().connect(dsn, autocommit=True, connect_timeout=10)
 
@@ -174,4 +181,4 @@ def truth_events(dsn: str, kind: str) -> list[dict]:
 
 
 __all__ = ["DatabaseNotConfigured", "PgReader", "ROLES", "catalogue", "connect", "houses", "manifest", "role_dsn",
-           "segments", "truth_events", "truth_scenarios"]
+           "segments", "serves_testbed", "truth_events", "truth_scenarios"]

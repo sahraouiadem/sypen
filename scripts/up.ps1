@@ -11,8 +11,12 @@
 # Needs Python 3.14 and Docker Desktop running. Asks for your Groq API key once (stored in .env, never printed).
 # First run: installs the packages, lays the v4 dataset out in services\data\v4 and learns this site's calibration
 # (about 10 minutes); later runs start in about a minute. Opens http://127.0.0.1:8000/platform when it is ready.
+#
+# -Dataset upload:<slug>: your own readings (docs\report\bring-your-own-data.md), loaded first and by you, as the database
+# owner: python scripts\db\load_upload.py --id <slug> --csv-dir <folder>. This script then serves that schema on the SAME
+# site and the SAME calibration as the testbed (calibration-testbed); it never loads or rebuilds anything for an upload.
 param([string]$DatasetDir = $env:EM_V4_DATASET, [string]$CleanDir = $env:EM_V4_CLEAN,
-      [ValidateSet("v4", "testbed")][string]$Dataset = $(if ($env:EM_DATASET) { $env:EM_DATASET } else { "v4" }))
+      [ValidatePattern('^(v4|testbed|upload:[a-z0-9_]{1,24})$')][string]$Dataset = $(if ($env:EM_DATASET) { $env:EM_DATASET } else { "v4" }))
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Push-Location $root
@@ -43,7 +47,13 @@ try {
         }
     }
 
-    if ($Dataset -eq "testbed") {
+    $onDb = $Dataset -ne "v4"      # the testbed and an upload are both read from PostgreSQL as em_app
+    if ($Dataset -like "upload:*") {      # fail before the long steps when the owner has not loaded it yet
+        Push-Location services
+        try { $null = & $py -m energymind_services.data.datasets $Dataset; $found = $LASTEXITCODE } finally { Pop-Location }
+        if ($found -ne 0) { throw "no config for ${Dataset}: load it first (python scripts\db\load_upload.py --id <slug> --csv-dir <folder>)" }
+    }
+    if ($onDb) {
         & $py (Join-Path $root "scripts\db\load_testbed.py") --ensure-passwords
         if ($LASTEXITCODE -ne 0) { throw "generating the testbed database passwords failed (see above)" }
     }
@@ -63,10 +73,10 @@ try {
     # this site's calibration (git-ignored): learned once on the clean history. The testbed learns on the SAME clean view
     # (v4's 3_clean_data_without_anomalies, never the testbed's own 168 days with the scenarios' faults) into its own
     # folder; when v4's is already learned that same input is copied instead of learned a second time.
-    if ($Dataset -eq "testbed") { $cal = "calibration-testbed"; $cleanCfg = "configs/dataset_testbed_clean.yaml" }
+    if ($onDb) { $cal = "calibration-testbed"; $cleanCfg = "configs/dataset_testbed_clean.yaml" }
     else { $cal = "calibration-v4"; $cleanCfg = "configs/dataset_v4_clean.yaml" }
     if (-not (Test-Path "services\data\work\$cal\laws.json")) {
-        if (($Dataset -eq "testbed") -and (Test-Path "services\data\work\calibration-v4\laws.json")) {
+        if ($onDb -and (Test-Path "services\data\work\calibration-v4\laws.json")) {
             Write-Host "4/6 calibration: copying v4's (same clean view, same learning input)"
             Copy-Item -Recurse -Force "services\data\work\calibration-v4" "services\data\work\$cal"
         } else {
@@ -113,6 +123,7 @@ try {
     # the dataset config the stack serves: data\datasets.py is the one mapping from -Dataset / EM_DATASET to it
     Push-Location services
     try { $env:EM_STACK_DATASET_CONFIG = (& $py -m energymind_services.data.datasets $Dataset | Out-String).Trim() } finally { Pop-Location }
+    if (-not $env:EM_STACK_DATASET_CONFIG) { throw "no dataset config for $Dataset (see above)" }
     Write-Host "   dataset: $Dataset ($env:EM_STACK_DATASET_CONFIG)"
 
     Write-Host "6/6 starting the platform (Ctrl+C stops it); the browser opens when it is ready"

@@ -123,15 +123,23 @@ def _http_inspector(settings: dict) -> Inspector:
     def testbed_dsn() -> str | None:
         """em_inspector's DSN when the stack serves the PostgreSQL testbed: its truth is in testbed_truth, which this
         role alone can read (scripts/db/testbed.sql). None on any other dataset."""
-        from ..data.testbed_db import role_dsn
+        from ..data.testbed_db import role_dsn, serves_testbed
         from ..settings import load_dataset_config
-        m = load_dataset_config().get("measured") or {}
-        return role_dsn("em_inspector") if m.get("format") == "postgres" else None
+        return role_dsn("em_inspector") if serves_testbed(load_dataset_config()) else None
+
+    def upload() -> bool:
+        """A PostgreSQL source that is not the testbed (an upload): there is no answer key anywhere, nothing to look up."""
+        from ..data.testbed_db import serves_testbed
+        from ..settings import load_dataset_config
+        cfg = load_dataset_config()
+        return (cfg.get("measured") or {}).get("format") == "postgres" and not serves_testbed(cfg)
 
     def labels():
         if "labels" not in cache:
             dsn = testbed_dsn()
-            if dsn:
+            if upload():
+                cache["labels"] = []
+            elif dsn:
                 from ..data import testbed_db
                 cache["labels"] = testbed_db.truth_events(dsn, "fault")
             else:
@@ -143,7 +151,9 @@ def _http_inspector(settings: dict) -> Inspector:
     def hard_negatives():
         if "hard" not in cache:
             dsn = testbed_dsn()
-            if dsn:
+            if upload():
+                cache["hard"] = []
+            elif dsn:
                 from ..data import testbed_db
                 cache["hard"] = testbed_db.truth_events(dsn, "hard_negative")
             else:

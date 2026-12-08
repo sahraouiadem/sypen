@@ -14,3 +14,4 @@ data/lightgbm_ready/
 .superpowers/
 data/models/
 agent/keys/
+services/configs/dataset_upload_*.yaml

@@ -1,16 +1,18 @@
 #!/usr/bin/env bash
 # EnergyMind: start the whole platform in one step (Linux / macOS).
-#   scripts/up.sh [--dataset v4|testbed] [path/to/energymind_v3_dataset]
+#   scripts/up.sh [--dataset v4|testbed|upload:<slug>] [path/to/energymind_v3_dataset]
 #
 # --dataset testbed (or EM_DATASET=testbed): the jury testbed (easy / medium / hard houses from v4's test blocks) in the
 # Docker PostgreSQL. It needs the v4 dataset laid out in services/data/v4 (python -m energymind_services.data.v4_setup),
 # builds and loads the testbed (idempotent), learns the calibration on v4's CLEAN view (copied from calibration-v4 when
 # that is learned) and starts the stack on configs/dataset_testbed.yaml. The two database roles' passwords are generated
 # into .env once (EM_APP_DB_PASSWORD for every service, EM_INSPECTOR_DB_PASSWORD for the inspection service only).
+# --dataset upload:<slug>: your own readings (docs/report/bring-your-own-data.md), loaded first and by you as the database
+# owner (python scripts/db/load_upload.py --id <slug> --csv-dir <folder>); served on the testbed's site and calibration.
 # Needs Python 3.14 and Docker running. Asks for your Groq API key once (stored in .env, never printed).
 set -euo pipefail
 dataset_name="${EM_DATASET:-v3}"
-if [ "${1:-}" = "--dataset" ]; then dataset_name="${2:?--dataset needs v4 or testbed}"; shift 2; fi
+if [ "${1:-}" = "--dataset" ]; then dataset_name="${2:?--dataset needs v4, testbed or upload:<slug>}"; shift 2; fi
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 py="$root/.venv/bin/python"
@@ -38,7 +40,8 @@ for name in NEO4J_PASSWORD POSTGRES_PASSWORD; do
   grep -qE "^$name=\s*$" .env && set_env "$name" "$("$py" -c 'import secrets;print(secrets.token_hex(10))')" && echo "   generated a local $name"
 done
 
-if [ "$dataset_name" = "testbed" ]; then
+if [ "$dataset_name" = "testbed" ] || [ "${dataset_name#upload:}" != "$dataset_name" ]; then
+  (cd services && "$py" -m energymind_services.data.datasets "$dataset_name" >/dev/null) || exit 1   # an upload must be loaded first
   "$py" scripts/db/load_testbed.py --ensure-passwords
   [ -f services/data/v4/house_inventory.csv ] || { echo "the testbed is cut from v4: lay it out first (python -m energymind_services.data.v4_setup --from <dtstfinal/data> --clean <Cleandt/_baseline_measured_with_battery>)"; exit 1; }
   if [ ! -f services/data/work/calibration-testbed/laws.json ]; then
@@ -54,9 +57,11 @@ if [ "$dataset_name" = "testbed" ]; then
   docker compose --env-file .env up -d
   for _ in $(seq 1 60); do docker compose --env-file .env exec -T postgres pg_isready -U energymind >/dev/null 2>&1 && break; sleep 2; done
   "$py" scripts/db/vault_setup.py   # the vault's own database role (em_vault): password generated into .env, schema installed as the owner
-  "$py" detector/training/scripts/16_build_testbed.py
-  "$py" scripts/db/load_testbed.py
-  export EM_STACK_DATASET_CONFIG="$(cd services && "$py" -m energymind_services.data.datasets testbed)"
+  if [ "$dataset_name" = "testbed" ]; then   # an upload is loaded by the owner, not here
+    "$py" detector/training/scripts/16_build_testbed.py
+    "$py" scripts/db/load_testbed.py
+  fi
+  export EM_STACK_DATASET_CONFIG="$(cd services && "$py" -m energymind_services.data.datasets "$dataset_name")"
   echo "6/6 starting the platform: http://127.0.0.1:8000/platform (sign in with OPERATOR_KEY from agent/.stack.env)"
   exec "$py" agent/scripts/run_stack.py --platform
 fi

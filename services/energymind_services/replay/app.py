@@ -62,12 +62,11 @@ def declared_blocks() -> list[dict] | None:
 
 
 def _database_dsn() -> str | None:
-    """em_app's DSN when the served dataset is the PostgreSQL testbed, else None (no scenarios, no houses table)."""
-    from ..data.testbed_db import role_dsn
+    """em_app's DSN when the served dataset is the PostgreSQL testbed, else None (no scenarios, no houses table: an upload has none)."""
+    from ..data.testbed_db import role_dsn, serves_testbed
     from ..settings import load_dataset_config
     cfg = load_dataset_config()
-    m = cfg.get("measured") or {}
-    return role_dsn((m.get("postgres") or {}).get("dsn_role", "em_app")) if m.get("format") == "postgres" else None
+    return role_dsn((cfg["measured"].get("postgres") or {}).get("dsn_role", "em_app")) if serves_testbed(cfg) else None
 
 
 def default_catalogue() -> list[dict]:
