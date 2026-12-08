@@ -16,6 +16,7 @@ from ..coordination.policy import load_policy
 from ..infra.single_instance import AnotherAgentRunning, acquire
 from ..infra.wiring import build_ports
 from .app import create_app
+from .logredact import log_config
 
 
 def main() -> None:
@@ -30,7 +31,7 @@ def main() -> None:
     ports = build_ports(settings, clock, policy)
     app = create_app(settings, ports=ports, clock=clock, policy=policy, llm=build_llm(settings, clock))
     try:
-        uvicorn.run(app, host=settings.host, port=settings.port, log_level="info")
+        uvicorn.run(app, host=settings.host, port=settings.port, log_level="info", log_config=log_config())     # keys in ?key= never reach the log
     finally:
         lock.release()
 

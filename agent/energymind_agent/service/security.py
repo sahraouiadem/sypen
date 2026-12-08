@@ -19,6 +19,8 @@ real and then verify through the same code a reader uses, so every alert is prod
     POST /v1/security/demo/tamper-card               ops
     POST /v1/security/demo/unauthorized-read         ops
     POST /v1/security/demo/tamper-ledger             ops
+    POST /v1/security/demo/restore-ledger            ops   (undoes every open demo edit: ledger entries AND cards)
+    POST /v1/security/demo/restore-card              ops   (the same call: the demo is reset as a whole)
 
 New alerts are also written to the audit log as `security_alert` entries, so /v1/platform/stream carries them live.
 """
@@ -170,7 +172,8 @@ def router(vault, audit, require, settings, *, bus=None, role_of=None) -> APIRou
     @r.get("/v1/security/stream")
     def stream(request: Request, key: str | None = None, max_events: int | None = None):
         """Server-sent events for the technical manager's console: the alerts still open, then each new one as it is
-        raised. EventSource cannot send headers, so the key may come in the query."""
+        raised. EventSource cannot send headers, so the key may come in the query
+        (the access log blanks it: service/logredact.py)."""
         if role_of is None or bus is None:
             raise HTTPException(503, "live stream not available")
         role = role_of(key or request.headers.get("x-api-key"))
@@ -271,6 +274,14 @@ def router(vault, audit, require, settings, *, bus=None, role_of=None) -> APIRou
     def demo_tamper_ledger(body: TamperLedgerIn, role: str = Depends(require(*DEMO))):
         audit.append({"type": "security_demo", "action": "tamper-ledger", "index": body.index, "role": role})
         return handled(lambda: V().demo_tamper_ledger(body.index))
+
+    @r.post("/v1/security/demo/restore-ledger")
+    @r.post("/v1/security/demo/restore-card")
+    def demo_restore(role: str = Depends(require(*DEMO))):
+        """Reset the demo without wiping the vault: what the demo controls changed (recorded when they ran) is put back, so
+        the ledger chain verifies again and a card the demo tampered is readable again. A real tamper is not restorable."""
+        audit.append({"type": "security_demo", "action": "restore", "role": role})
+        return handled(lambda: V().demo_restore())
 
     return r
 

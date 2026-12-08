@@ -1,14 +1,14 @@
 "use client";
 import Link from "next/link";
 import { useMemo } from "react";
-import { forSteg, headline, kindOf, KIND_TEXT, phaseOf, urgency, URGENCY, who, type Kind } from "@/lib/domain";
+import { familyOf, forSteg, headline, KIND_TEXT, MANIP_TEXT, phaseOf, urgency, URGENCY, who, type Family } from "@/lib/domain";
 import type { Incident } from "@/lib/types";
 import { ago, pct } from "@/lib/words";
 import { Card, Chip, Dot, Loading, Unavailable, cx, type Tone } from "./ui";
 import { why } from "@/lib/api";
 
-export const KIND_TONE: Record<Kind, Tone> = { real: "danger", data: "info", unknown: "warn" };
-export const KindChip = ({ kind }: { kind: Kind }) => <Chip tone={KIND_TONE[kind]}>{KIND_TEXT[kind].title}</Chip>;
+export const KIND_TONE: Record<Family, Tone> = { real: "danger", data: "info", unknown: "warn", manip: "warn" };
+export const KindChip = ({ kind }: { kind: Family }) => <Chip tone={KIND_TONE[kind]}>{(kind === "manip" ? MANIP_TEXT : KIND_TEXT[kind]).title}</Chip>;
 
 export function WhoDecides({ row }: { row: Incident }) {
   const p = phaseOf(row);
@@ -48,7 +48,6 @@ export default function AlertsColumn({ rows, error, loading, className }: { rows
             </h3>
             <ul>
               {g.items.slice(0, 40).map((r) => {
-                const k = kindOf(r.label, r.confidence);
                 return (
                   <li key={r.investigation_id}>
                     <Link href={`/steg/case/?id=${encodeURIComponent(r.investigation_id)}`}
@@ -59,7 +58,7 @@ export default function AlertsColumn({ rows, error, loading, className }: { rows
                       </span>
                       <span className="mt-0.5 block text-[13.5px] leading-snug">{headline(r)}</span>
                       <span className="mt-2 flex flex-wrap items-center gap-1.5">
-                        <KindChip kind={k} />
+                        <KindChip kind={familyOf(r)} />
                         {r.confidence != null && <span className="num text-[12px] text-muted">confidence {pct(r.confidence)}</span>}
                         <WhoDecides row={r} />
                       </span>

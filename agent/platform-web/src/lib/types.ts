@@ -18,10 +18,17 @@ export type Feeder = {
   buses: string[]; branches: { id: string; from: string; to: string; type?: string }[];
 };
 
+/** One scored 15-minute step of the stream (the replay service's own record: meter power, the detector's answer per house). */
+export type Step = {
+  time: string; power_kw: Record<string, number>; flagged: string[]; injected?: string[]; scored_at?: string;
+  scores: Record<string, { label: string; p: number | null; fault: string | null; top?: unknown[] }>;
+};
 export type Replay = {
   state: string; position?: string; pace?: string; step_s?: number;
-  summary?: { time?: string; power_kw?: Record<string, number>; flagged?: string[]; scores?: Record<string, unknown>; scored_at?: string };
+  summary?: Step;
   queue?: { nodes?: string[]; labels?: string[]; types?: string[] }[];
+  current?: { nodes?: string[]; labels?: string[]; types?: string[] } | null;
+  strip?: Step[];
 };
 
 export type ActionValue = {
@@ -68,4 +75,5 @@ export type Trace = {
 
 export type Series = { t: (number | string)[]; main_kw: (number | null)[]; check_kw: (number | null)[] | null; voltage_v: (number | null)[];
   phases: { L1: (number | null)[]; L2: (number | null)[]; L3: (number | null)[] } | null; band: [number, number] };
-export type TrafoSeries = { t: (number | string)[]; loading_pct: (number | null)[]; voltage_v: (number | null)[]; rating_kva: number };
+export type TrafoSeries = { t: (number | string)[]; loading_pct: (number | null)[] | null; voltage_v: (number | null)[] | null; rating_kva: number | null;
+  band: [number, number]; missing?: Record<string, string>; window?: { end?: string; end_source?: string } };

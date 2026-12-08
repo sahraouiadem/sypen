@@ -9,7 +9,7 @@ only (never a per-case answer).
 Rule R10 (benchmark/v3_labels.py): the labels are read here and nowhere the agent or the stream can reach. The agent
 never calls this service; it only receives reports on its inspector key.
 
-    EMS_AGENT_URL=... EMS_INSPECTOR_KEY=... EMS_REPLAY_URL=... EMS_ADMIN_KEY=... \
+    EMS_AGENT_URL=... EMS_INSPECTOR_KEY=... EMS_TRUTH_KEY=... EMS_REPLAY_URL=... EMS_ADMIN_KEY=... \
         uvicorn energymind_services.inspection.app:app --port 8108
 """
 from __future__ import annotations
@@ -180,7 +180,8 @@ def inspection_settings() -> dict:
 def create_app(inspector: Inspector | None = None, settings: dict | None = None) -> FastAPI:
     settings = settings if settings is not None else inspection_settings()
     inspector = inspector or _http_inspector(settings)
-    guard = [Depends(key_guard("EMS_INSPECTOR_KEY"))]
+    guard = [Depends(key_guard("EMS_INSPECTOR_KEY"))]          # the agent holds this one: aggregates only behind it
+    truth_guard = [Depends(key_guard("EMS_TRUTH_KEY"))]         # the answer key: a key the agent process never receives
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -207,11 +208,12 @@ def create_app(inspector: Inspector | None = None, settings: dict | None = None)
     def evaluation():
         return inspector.evaluation()
 
-    @app.get("/v1/evaluation/scenarios", dependencies=guard)
+    @app.get("/v1/evaluation/scenarios", dependencies=truth_guard)
     def evaluation_scenarios():
         """The jury scenarios WITH their truth (window, expected family and cause, expected actions, the evidence the
         value is computed from). Read from testbed_truth as role em_inspector; the replay service's catalogue has none
-        of this. 404 when the stack serves a dataset with no scenarios."""
+        of this. Guarded by EMS_TRUTH_KEY, not the inspector key the agent holds. 404 when the stack serves a dataset with
+        no scenarios."""
         got = inspector.scenarios()
         if not got:
             raise HTTPException(404, "this dataset declares no scenarios")

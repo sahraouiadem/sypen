@@ -6,7 +6,7 @@ import { KindChip } from "@/components/Alerts";
 import { ActionCard, Checked, KindCards, TONE, UNIT, Who } from "@/components/CaseParts";
 import { Async, Btn, Card, CardHead, Chip, ConfidenceBar, Crumbs, cx } from "@/components/ui";
 import { ApiError, post, why } from "@/lib/api";
-import { headline, kindOf, phaseOf, type Kind } from "@/lib/domain";
+import { familyOf, headline, kindOf, phaseOf, type Kind } from "@/lib/domain";
 import { useGet } from "@/lib/hooks";
 import { useMe } from "@/lib/session";
 import type { Actions, Detail, Incident, Trace } from "@/lib/types";
@@ -185,7 +185,7 @@ export default function CaseView({ id }: { id: string }) {
             <Card className="p-7">
               <p className="num text-[12px] text-muted">{det.resource.incident_id}{row ? ` · version ${row.version}` : ""} · opened by {det.origin === "physics" ? "a broken physical law" : det.origin === "both" ? "the detector and a physical law" : "the detector"}</p>
               <h1 className="mt-2 text-[28px] font-semibold leading-tight tracking-tight">{node ? `${houseName(node)} · ` : ""}{title}</h1>
-              <div className="mt-5"><KindCards kind={kind} /></div>
+              <div className="mt-5"><KindCards kind={row ? familyOf(row) : kind} /></div>
               <div className="mt-6 space-y-4">
                 <p className="text-[14.5px] leading-[1.7] text-ink/90">
                   {p?.explanation?.text ?? (t.data?.agent_unavailable ? `The agent could not conclude (${t.data.agent_unavailable}). The readings are flagged and an inspection is requested, the safe minimum.` : "The agent is investigating this case. Its explanation appears here once it has checked the grid.")}
@@ -213,7 +213,7 @@ export default function CaseView({ id }: { id: string }) {
               </Card>
               <Card className="p-5 text-[13px]">
                 <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">Who decides</p>
-                <p className="mt-2 flex flex-wrap gap-2"><KindChip kind={kind} />{phase === "person" ? <Chip tone="warn">A person decides</Chip> : phase === "investigating" ? <Chip tone="brand">The agent is investigating</Chip> : <Chip tone="ok">Closed</Chip>}</p>
+                <p className="mt-2 flex flex-wrap gap-2"><KindChip kind={row ? familyOf(row) : kind} />{phase === "person" ? <Chip tone="warn">A person decides</Chip> : phase === "investigating" ? <Chip tone="brand">The agent is investigating</Chip> : <Chip tone="ok">Closed</Chip>}</p>
                 {row?.audience && <p className="mt-3 text-muted">This case is for: <b className="text-ink">{row.audience === "steg" ? "STEG" : row.audience === "customer" ? "the household" : "STEG and the household"}</b>.</p>}
               </Card>
             </aside>

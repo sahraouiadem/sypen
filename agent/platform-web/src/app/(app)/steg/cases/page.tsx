@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { KindChip } from "@/components/Alerts";
 import { Async, Card, Chip, PageTitle, cx } from "@/components/ui";
-import { headline, kindOf, phaseOf, PHASE_TEXT, urgency, URGENCY, who, type Kind } from "@/lib/domain";
+import { familyOf, headline, kindOf, phaseOf, PHASE_TEXT, urgency, URGENCY, who, type Kind } from "@/lib/domain";
 import { useGet } from "@/lib/hooks";
 import type { Incident } from "@/lib/types";
 import { actionName, ago, houseName, pct } from "@/lib/words";
@@ -67,7 +67,7 @@ export default function CasesPage() {
                     <td className="whitespace-nowrap py-3 pl-5 pr-4"><span className="flex items-center gap-2"><span aria-hidden className={cx("h-2 w-2 rounded-full", TONE[urgency(r)])} />{URGENCY[urgency(r)].name === "Data problems being checked" ? "Being checked" : URGENCY[urgency(r)].name.replace(/s$/, "")}</span></td>
                     <td className="whitespace-nowrap px-4 py-3 font-medium">{who(r)}</td>
                     <td className="px-4 py-3"><Link className="hover:text-brand hover:underline" href={`/steg/case/?id=${encodeURIComponent(r.investigation_id)}`}>{headline(r)}</Link></td>
-                    <td className="px-4 py-3"><KindChip kind={kindOf(r.label, r.confidence)} /></td>
+                    <td className="px-4 py-3"><KindChip kind={familyOf(r)} /></td>
                     <td className="num px-4 py-3">{r.confidence == null ? "n/a" : pct(r.confidence)}</td>
                     <td className="px-4 py-3 text-muted">{r.actions.slice(0, 2).map(actionName).join(", ") || "none"}</td>
                     <td className="px-4 py-3"><Chip tone={phaseOf(r) === "person" ? "warn" : phaseOf(r) === "closed" ? "ok" : "brand"}>{PHASE_TEXT[phaseOf(r)]}</Chip></td>

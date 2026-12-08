@@ -10,10 +10,14 @@ SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "run_stack.py"
 
 
 @pytest.fixture()
-def stack():
+def stack(monkeypatch):
     spec = importlib.util.spec_from_file_location("run_stack_under_test", SCRIPT)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
+    mod.root_env = lambda: {}                       # hermetic: never the developer's own .env
+    for k in ("POSTGRES_DSN", "POSTGRES_PASSWORD", "EM_NOOSPHERE_DSN", "EM_VAULT_DB_PASSWORD", "EM_APP_DB_PASSWORD",
+              "EM_INSPECTOR_DB_PASSWORD"):
+        monkeypatch.delenv(k, raising=False)
     return mod
 
 
@@ -102,6 +106,7 @@ def test_the_stack_runs_the_simulated_inspector_with_its_own_key(stack, tmp_path
     assert envs["agent"]["EM_INSPECTOR_API_KEY"] == "s-INSPECTOR_KEY"
     assert envs["agent"]["EM_INSPECTION_URL"].endswith(str(stack.ports()["inspection"]))
     assert "INSPECTOR_KEY" not in str({k: v for k, v in envs["replay"].items() if "INSPECTOR" in k})
+    assert ins["EMS_TRUTH_KEY"] == "s-TRUTH_KEY" != ins["EMS_INSPECTOR_KEY"]    # the answer key is a key of its own
 
 
 def test_a_v4_stack_reads_the_v4_calibration_and_detector_audit(stack, tmp_path, monkeypatch):
@@ -115,15 +120,50 @@ def test_a_v4_stack_reads_the_v4_calibration_and_detector_audit(stack, tmp_path,
 def test_the_vault_is_on_only_when_postgres_is_configured_and_never_falls_back(stack, tmp_path, monkeypatch):
     monkeypatch.delenv("EM_NOOSPHERE_DSN", raising=False)
     monkeypatch.setattr(stack, "source_paths", lambda: ("calib", "audit", "results"))
-    monkeypatch.setattr(stack, "root_env", lambda: {})
     for k in ("POSTGRES_DSN", "POSTGRES_PASSWORD", "QDRANT_URL"):
         monkeypatch.delenv(k, raising=False)
     assert "EM_NOOSPHERE_DSN" not in _env(stack, tmp_path)               # no Postgres configured: card sharing is off
     monkeypatch.setattr(stack, "root_env", lambda: {"POSTGRES_PASSWORD": "p@ss/w", "QDRANT_URL": "http://q:6333"})
+    with pytest.raises(SystemExit, match="vault_setup"):                  # never the compose superuser as a fallback
+        _env(stack, tmp_path)
+    monkeypatch.setattr(stack, "root_env", lambda: {"POSTGRES_PASSWORD": "p@ss/w", "QDRANT_URL": "http://q:6333",
+                                                    "EM_VAULT_DB_PASSWORD": "v@l/x"})
     env = _env(stack, tmp_path)
-    assert env["EM_NOOSPHERE_DSN"] == "postgresql://energymind:p%40ss%2Fw@127.0.0.1:5432/energymind"
+    assert env["EM_NOOSPHERE_DSN"] == "postgresql://em_vault:v%40l%2Fx@127.0.0.1:5432/energymind"
+    assert "energymind:" not in env["EM_NOOSPHERE_DSN"] and "p%40ss" not in str(env)       # the owner's password stays out
     assert env["EM_QDRANT_URL"] == "http://q:6333"
     assert env["EM_CLIENT_API_KEY"] and env["EM_TECH_MANAGER_API_KEY"]    # the new roles get stack keys
+
+
+def test_the_agent_never_inherits_the_database_owner_or_the_other_roles_secrets(stack, tmp_path, monkeypatch):
+    monkeypatch.setattr(stack, "source_paths", lambda: ("calib", "audit", "results"))
+    for k, v in {"POSTGRES_DSN": "postgresql://energymind:owner@127.0.0.1/energymind", "POSTGRES_PASSWORD": "owner",
+                 "EM_APP_DB_PASSWORD": "app", "EM_INSPECTOR_DB_PASSWORD": "insp"}.items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.setattr(stack, "root_env", lambda: {"EM_VAULT_DB_PASSWORD": "vlt"})
+    env = _env(stack, tmp_path)
+    assert env["EM_NOOSPHERE_DSN"].startswith("postgresql://em_vault:vlt@")
+    assert not {"POSTGRES_DSN", "POSTGRES_PASSWORD", "EM_APP_DB_PASSWORD", "EM_INSPECTOR_DB_PASSWORD"} & set(env)
+
+
+def test_new_site_keys_are_never_made_for_a_vault_that_already_holds_sealed_cards(stack, tmp_path, monkeypatch):
+    monkeypatch.setenv("POSTGRES_PASSWORD", "o")
+    monkeypatch.setattr(stack, "ROOT", tmp_path)
+    monkeypatch.setenv("EM_KEYS_DIR", str(tmp_path / "keys"))              # a worktree with no keys of its own
+    monkeypatch.setattr(stack, "root_env", lambda: {"POSTGRES_PASSWORD": "o", "EM_VAULT_DB_PASSWORD": "v"})
+    calls = []
+
+    class Done:
+        returncode = 0
+    monkeypatch.setattr(stack.subprocess, "run", lambda cmd, **kw: calls.append(Path(cmd[1]).name) or Done())
+    monkeypatch.setattr(stack, "sealed_cards", lambda dsn: 3)
+    with pytest.raises(SystemExit, match="3 sealed card.*never open them"):
+        stack.ensure_vault()
+    assert calls == ["vault_setup.py"]                                      # the owner step ran; keys.py did not
+    monkeypatch.setattr(stack, "sealed_cards", lambda dsn: 0)               # a fresh vault: keys are generated
+    calls.clear()
+    stack.ensure_vault()
+    assert calls == ["vault_setup.py", "keys.py"]
 
 
 def test_the_demo_customers_are_bound_to_the_first_houses(stack):

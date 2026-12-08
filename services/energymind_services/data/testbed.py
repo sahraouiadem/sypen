@@ -32,6 +32,7 @@ HISTORY_DAYS = 28                      # the detector's MIN_HISTORY_STEPS (confi
 LEAD_STEPS = 8                         # a stream started at a scenario begins this many steps (2 h) before its window
 TIERS = ("easy", "medium", "hard")
 INJECTED_ID0 = 10_000                  # event ids of injected events (v4's go to 999)
+MIN_SCENARIO_GAP = pd.Timedelta(days=5)   # no two scenario windows start closer than this: about one scenario a week
 
 # the 22 meter channels, in inject_lib's order (inject_lib.METER_CH; 16_build_testbed.py checks they agree)
 PH = ("1", "2", "3")
@@ -229,10 +230,42 @@ def _busy(ev: pd.DataFrame, house: str, start, end, pad: pd.Timedelta, skip: set
     return bool(any(_overlaps(r.start - pad, r.end + pad, start, end) for r in hit.itertuples()))
 
 
-def _pick(df: pd.DataFrame, by: str, ascending: bool, what: str) -> pd.Series:
+def _ranked(df: pd.DataFrame, by: str, ascending: bool, what: str) -> list[pd.Series]:
+    """Every candidate, best first (ties by event id): the spacing rule takes the first one that fits."""
     if df.empty:
         raise BedError(f"the v4 test blocks hold no event for {what}")
-    return df.sort_values([by, "event_id"], ascending=[ascending, True]).iloc[0]
+    return [r for _, r in df.sort_values([by, "event_id"], ascending=[ascending, True]).iterrows()]
+
+
+def window_of(sid: str, rows: list) -> tuple[pd.Timestamp, pd.Timestamp]:
+    """A scenario's window from its v4 event rows: S6 the shading's last 12 h up to an hour after the cloud; every other
+    scenario the event itself (S8: the holiday, the replay is inside it)."""
+    if sid == "S6":
+        sh, cl = rows
+        return sh.end - pd.Timedelta(hours=12), cl.end + pd.Timedelta(hours=1)
+    return rows[0].start, rows[0].end
+
+
+def _place(cands: dict[str, list[dict]]) -> dict[str, dict]:
+    """The best candidate of each scenario such that no two windows START less than MIN_SCENARIO_GAP apart: scenarios in
+    order, each takes its best candidate that fits, backtracking when a later scenario has none left."""
+    ids, chosen = list(cands), {}
+
+    def go(i: int) -> bool:
+        if i == len(ids):
+            return True
+        for c in cands[ids[i]]:
+            if all(abs(c["start"] - p["start"]) >= MIN_SCENARIO_GAP for p in chosen.values()):
+                chosen[ids[i]] = c
+                if go(i + 1):
+                    return True
+                del chosen[ids[i]]
+        return False
+
+    if not go(0):
+        raise BedError(f"no choice of the eight scenarios keeps their windows {MIN_SCENARIO_GAP} apart "
+                       f"(candidates per scenario: { {k: len(v) for k, v in cands.items()} })")
+    return chosen
 
 
 def select_scenarios(ev: pd.DataFrame, type_a: set[str], blocks: list[int]) -> dict[str, dict]:
@@ -245,33 +278,35 @@ def select_scenarios(ev: pd.DataFrame, type_a: set[str], blocks: list[int]) -> d
     S6  a pv_partial_shading and a cloud passage (hard negative) in one block, the cloud after the shading, the pair
         closest in time; the neighbour is the next PV house the cloud also reaches;
     S7  a comms-maintenance hard negative of 4 to 12 h on a house with no fault within 24 h, the longest;
-    S8  a holiday absence of 48 h or more on a house with no fault inside, the shortest (a falsified replay is injected
-        on its second day)."""
+    S8  a holiday absence of 48 h or more on a grid-only (type B) house with no fault inside, the shortest (a falsified
+        replay is injected on its second day).
+    Spacing: the best candidate of each scenario whose window starts at least MIN_SCENARIO_GAP from every other
+    scenario's window (one scenario a week is the schedule; see the module docstring). BedError if none fits."""
     t = ev[ev["block"].isin(blocks)]
     faults, hns = t[t["kind"] == "fault"], t[t["kind"] == "hard_negative"]
     h3, h24 = pd.Timedelta(hours=3), pd.Timedelta(hours=24)
-    pick: dict[str, dict] = {}
+    cands: dict[str, list[dict]] = {}
+
+    def one(sid: str, rows: list, house, houses, **extra) -> dict:
+        return {"events": [int(r.event_id) for r in rows], "house": house, "houses": houses,
+                "start": window_of(sid, rows)[0], **extra}
 
     c = faults[(faults["label"] == "localized_grid_outage") & faults["houses"].apply(lambda h: len(h) >= 2 and not set(h) & type_a)]
     c = c[[not any(_busy(ev, h, r.start, r.end, h3, {r.event_id}) for h in r.houses) for r in c.itertuples()]]
-    r = _pick(c, "duration_h", False, "S1")
-    pick["S1"] = {"events": [int(r.event_id)], "house": sorted(r.houses)[0], "houses": sorted(r.houses)}
+    cands["S1"] = [one("S1", [r], sorted(r.houses)[0], sorted(r.houses)) for r in _ranked(c, "duration_h", False, "S1")]
 
     c = faults[(faults["label"] == "meter_frozen") & faults["houses"].apply(lambda h: h[0] in type_a)]
-    r = _pick(c, "duration_h", False, "S2")
-    pick["S2"] = {"events": [int(r.event_id)], "house": r.houses[0], "houses": list(r.houses)}
+    cands["S2"] = [one("S2", [r], r.houses[0], list(r.houses)) for r in _ranked(c, "duration_h", False, "S2")]
 
     c = faults[(faults["label"] == "falsified_under_report") & (faults["duration_h"] >= 24)
                & faults["houses"].apply(lambda h: h[0] not in type_a)]
-    r = _pick(c, "amplitude", True, "S3")
-    pick["S3"] = {"events": [int(r.event_id)], "house": r.houses[0], "houses": list(r.houses)}
+    cands["S3"] = [one("S3", [r], r.houses[0], list(r.houses)) for r in _ranked(c, "amplitude", True, "S3")]
 
-    r = _pick(faults[faults["label"] == "transformer_overload"], "amplitude", True, "S4")
-    pick["S4"] = {"events": [int(r.event_id)], "house": None, "houses": []}
+    cands["S4"] = [one("S4", [r], None, []) for r in
+                   _ranked(faults[faults["label"] == "transformer_overload"], "amplitude", True, "S4")]
 
     c = faults[(faults["label"] == "meter_drift") & faults["houses"].apply(lambda h: h[0] not in type_a)]
-    r = _pick(c, "amplitude", True, "S5")
-    pick["S5"] = {"events": [int(r.event_id)], "house": r.houses[0], "houses": list(r.houses)}
+    cands["S5"] = [one("S5", [r], r.houses[0], list(r.houses)) for r in _ranked(c, "amplitude", True, "S5")]
 
     pairs = []
     for s in faults[faults["label"] == "pv_partial_shading"].itertuples():
@@ -281,24 +316,23 @@ def select_scenarios(ev: pd.DataFrame, type_a: set[str], blocks: list[int]) -> d
                               "shading": s, "cloud": cl})
     if not pairs:
         raise BedError("the v4 test blocks hold no cloud passage after a shading event in the same block (S6)")
-    best = sorted(pairs, key=lambda p: (p["gap"], p["event_id"]))[0]
-    sh, cl = best["shading"], best["cloud"]
-    pv = sorted(set(cl.houses) & type_a)
-    after = [h for h in pv if h > sh.houses[0]] or [h for h in pv if h != sh.houses[0]] or [sh.houses[0]]
-    nb = after[0]
-    pick["S6"] = {"events": [int(sh.event_id), int(cl.event_id)], "house": sh.houses[0],
-                  "houses": [sh.houses[0], nb], "gap_h": float(best["gap"]), "cloud_houses": sorted(cl.houses)}
+    cands["S6"] = []
+    for p in sorted(pairs, key=lambda p: (p["gap"], p["event_id"], p["cloud"].event_id)):
+        sh, cl = p["shading"], p["cloud"]
+        pv = sorted(set(cl.houses) & type_a)
+        after = [h for h in pv if h > sh.houses[0]] or [h for h in pv if h != sh.houses[0]] or [sh.houses[0]]
+        cands["S6"].append(one("S6", [sh, cl], sh.houses[0], [sh.houses[0], after[0]], gap_h=float(p["gap"]),
+                               cloud_houses=sorted(cl.houses)))
 
     c = hns[(hns["label"] == "hn_comms_maintenance") & (hns["duration_h"] >= 4) & (hns["duration_h"] < 12)]
     c = c[[not _busy(ev, r.houses[0], r.start, r.end, h24, set()) for r in c.itertuples()]]
-    r = _pick(c, "duration_h", False, "S7")
-    pick["S7"] = {"events": [int(r.event_id)], "house": r.houses[0], "houses": list(r.houses)}
+    cands["S7"] = [one("S7", [r], r.houses[0], list(r.houses)) for r in _ranked(c, "duration_h", False, "S7")]
 
-    c = hns[(hns["label"] == "hn_holiday_absence") & (hns["duration_h"] >= 48)]
+    c = hns[(hns["label"] == "hn_holiday_absence") & (hns["duration_h"] >= 48) & hns["houses"].apply(lambda h: h[0] not in type_a)]
     c = c[[not _busy(ev, r.houses[0], r.start, r.end, pd.Timedelta(0), set()) for r in c.itertuples()]]
-    r = _pick(c, "duration_h", True, "S8")
-    pick["S8"] = {"events": [int(r.event_id)], "house": r.houses[0], "houses": list(r.houses)}
-    return pick
+    cands["S8"] = [one("S8", [r], r.houses[0], list(r.houses)) for r in _ranked(c, "duration_h", True, "S8")]
+
+    return _place(cands)
 
 
 # --------------------------------------------------------------------------------------------------------- build

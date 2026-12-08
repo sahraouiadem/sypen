@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { headline, kindOf, phaseOf, PHASE_TEXT } from "@/lib/domain";
+import { familyOf, headline, phaseOf, PHASE_TEXT } from "@/lib/domain";
 import { useGet } from "@/lib/hooks";
 import type { Detail, Incident } from "@/lib/types";
 import { actionName, ago, causeName, pct } from "@/lib/words";
@@ -19,7 +19,7 @@ export function CaseRow({ r }: { r: Incident }) {
     <li className="grid grid-cols-[1.4fr_1fr_1.3fr_1.2fr] gap-4 border-b border-line px-5 py-3.5 text-[13px] last:border-0">
       <div>
         <Link href={`/steg/case/?id=${encodeURIComponent(r.investigation_id)}`} className="font-semibold hover:text-brand hover:underline">{headline(r)}</Link>
-        <p className="mt-1 flex flex-wrap items-center gap-1.5"><KindChip kind={kindOf(r.label, r.confidence)} />
+        <p className="mt-1 flex flex-wrap items-center gap-1.5"><KindChip kind={familyOf(r)} />
           {r.confidence != null && <span className="num text-[12px] text-muted">{pct(r.confidence)}</span>}</p>
         <p className="num mt-1 text-[12px] text-muted">{ago(r.updated_at)}</p>
       </div>

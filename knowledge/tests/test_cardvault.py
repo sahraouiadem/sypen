@@ -14,9 +14,9 @@ CARD = {"card_id": "N-0123456789", "version": 1, "verified_cause": "sensor_bias:
 ORIGIN, PEER, OUTSIDER = "tunis-feeder", "sfax-factory", "djerba-microgrid"
 
 
-def _ledger(sealed: dict, recipients: list[str]) -> LedgerSnapshot:
+def _ledger(sealed: dict, recipients: list[str], **extra) -> LedgerSnapshot:
     body0 = {"idx": 0, "event": "publish", "card_id": sealed["card_id"], "origin": sealed["origin"],
-             "recipients": recipients, "content_hash": sealed["content_hash"]}
+             "recipients": recipients, "content_hash": sealed["content_hash"], **extra}
     from energymind_knowledge.cardvault import GENESIS
     return LedgerSnapshot([{"idx": 0, "body": body0, "prev_hash": GENESIS, "hash": chain_hash(GENESIS, body0)}])
 
@@ -167,3 +167,49 @@ def test_keys_are_created_once_and_a_private_key_never_prints(tmp_path):
     assert not any("PRIVATE" in p.read_text() for p in (tmp_path / "keys" / "public").glob("*.json"))
     with pytest.raises(KeyError):
         ks.private("djerba-microgrid")
+
+
+# ---------------------------------------------------------------- another key set is not tampering
+def _published(keys, sealed, *, recipients=(ORIGIN, PEER), fingerprints=True):
+    """The publish entry the vault writes: the fingerprints of the keys the card was sealed with (an older entry has only the
+    signing key's `fingerprint`, no recipients')."""
+    extra = {"fingerprint": keys.public(ORIGIN).fingerprint}
+    if fingerprints:
+        extra["recipient_fingerprints"] = sealed["recipient_fingerprints"]
+    return _ledger(sealed, list(recipients), **extra)
+
+
+def test_the_envelope_and_the_ledger_name_the_keys_it_was_sealed_with(world):
+    keys, sealed, _ = world
+    assert sealed["origin_fingerprint"] == keys.public(ORIGIN).fingerprint
+    assert sealed["recipient_fingerprints"] == {s: keys.public(s).kx_fingerprint for s in (ORIGIN, PEER)}
+
+
+@pytest.mark.parametrize("fingerprints", [True, False])         # False: a card published before the recipients' fingerprints existed
+def test_another_key_set_is_a_key_mismatch_never_tampered_and_the_right_keys_open_it_again(world, fingerprints):
+    keys, sealed, _ = world
+    ledger = _published(keys, sealed, fingerprints=fingerprints)
+    other = MemoryKeys()                                         # a second checkout generated its own keys
+    for reader in (ORIGIN, PEER):
+        r = open_card(sealed, reader, other.private(reader), ledger, other.public)
+        assert r.outcome is Outcome.KEY_MISMATCH and "this site's keys differ" in r.reason and r.card is None
+    assert _open(keys, sealed, ledger).outcome is Outcome.OK     # nothing was damaged: the original keys open it
+
+
+def test_real_tampering_is_still_tampered_when_the_keys_are_the_right_ones(world):
+    keys, sealed, _ = world
+    ledger = _published(keys, sealed)
+    bad = {**sealed, "ciphertext": _flip(sealed["ciphertext"], 3)}
+    assert _open(keys, bad, ledger).outcome is Outcome.TAMPERED
+    bad_wrap = copy.deepcopy(sealed)
+    bad_wrap["wrapped_keys"][PEER]["wrapped"] = _flip(sealed["wrapped_keys"][PEER]["wrapped"], 0)
+    assert _open(keys, bad_wrap, ledger).outcome is Outcome.TAMPERED
+
+
+def test_the_envelopes_own_fingerprints_cannot_hide_tampering(world):
+    """Only the ledger's copy decides: an edited card that also claims other fingerprints is still tampered."""
+    keys, sealed, _ = world
+    ledger = _published(keys, sealed)
+    forged = {**sealed, "ciphertext": _flip(sealed["ciphertext"], 0),
+              "recipient_fingerprints": {ORIGIN: "0" * 16, PEER: "0" * 16}, "origin_fingerprint": "0" * 16}
+    assert _open(keys, forged, ledger).outcome is Outcome.TAMPERED

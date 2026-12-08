@@ -1,8 +1,10 @@
 """Where the vault keeps its state: sealed cards, candidates, the hash-chained ledger and the alerts.
 
 `VaultStore` is the interface. `PostgresVaultStore` is the designed backend (the compose `postgres` container, schema
-`noosphere`, scripts/db/noosphere.sql applied idempotently by `setup`). `MemoryVaultStore` exists ONLY so unit tests
-need no database; the service never picks it by itself, and a service without a Postgres DSN has no vault at all.
+`noosphere`). It connects as the least-privilege role `em_vault` (no ownership, no UPDATE/DELETE/TRUNCATE on the
+ledger, nothing on testbed_truth); the schema and that role are installed by the database OWNER through `apply_schema`
+(scripts/db/vault_setup.py), never by the service. `MemoryVaultStore` exists ONLY so unit tests need no database; the
+service never picks it by itself, and a service without a Postgres DSN has no vault at all.
 """
 from __future__ import annotations
 
@@ -33,6 +35,7 @@ class VaultStore(Protocol):
     def ledger_append(self, body: dict) -> dict: ...
     def ledger_rows(self) -> list[dict]: ...
     def ledger_tamper(self, index: int) -> None: ...
+    def demo_restore(self) -> dict: ...
     def alert_add(self, row: dict) -> dict: ...
     def alert_get(self, alert_id: int) -> dict | None: ...
     def alert_list(self, open_only: bool = False) -> list[dict]: ...
@@ -56,9 +59,15 @@ class MemoryVaultStore:
         self._cands: dict[str, dict] = {}
         self._ledger: list[dict] = []
         self._alerts: list[dict] = []
+        self._demo: list[dict] = []          # what the demo controls changed: {kind, ref, before, status_before, restored}
 
     def setup(self) -> None:
         return None
+
+    def _demo_record(self, kind: str, ref: str, before, status_before=None) -> None:
+        if not any(e["kind"] == kind and e["ref"] == ref and not e["restored"] for e in self._demo):
+            self._demo.append({"kind": kind, "ref": ref, "before": copy.deepcopy(before), "status_before": status_before,
+                               "restored": False})
 
     def card_put(self, row):
         with self._lock:
@@ -81,8 +90,11 @@ class MemoryVaultStore:
             self._cards[card_id].update(fields)
 
     def card_set_sealed(self, card_id, sealed):
+        """Demo only (tamper-card): recorded, so `demo_restore` can put the envelope back."""
         with self._lock:
-            self._cards[card_id]["sealed"] = copy.deepcopy(sealed)
+            row = self._cards[card_id]
+            self._demo_record("card", card_id, row["sealed"], row["status"])
+            row["sealed"] = copy.deepcopy(sealed)
 
     def candidate_put(self, row):
         with self._lock:
@@ -119,7 +131,26 @@ class MemoryVaultStore:
 
     def ledger_tamper(self, index):
         with self._lock:
+            self._demo_record("ledger", str(index), self._ledger[index]["body"])
             self._ledger[index]["body"]["tampered"] = True
+
+    def demo_restore(self):
+        with self._lock:
+            led, crd = [], []
+            for e in reversed(self._demo):
+                if e["restored"]:
+                    continue
+                if e["kind"] == "ledger":
+                    self._ledger[int(e["ref"])]["body"] = copy.deepcopy(e["before"])
+                    led.append(int(e["ref"]))
+                else:
+                    row = self._cards[e["ref"]]
+                    row["sealed"] = copy.deepcopy(e["before"])
+                    if row["status"] == "quarantined":
+                        row["status"] = e["status_before"] or "sealed"
+                    crd.append(e["ref"])
+                e["restored"] = True
+            return {"ledger": led, "cards": crd}
 
     def alert_add(self, row):
         with self._lock:
@@ -158,11 +189,10 @@ class PostgresVaultStore:
 
     LEDGER_LOCK = 7_446_003_001      # arbitrary, fixed: the key of the ledger's advisory lock
 
-    def __init__(self, dsn: str, *, connect_timeout_s: int = 5, schema_file: str | Path | None = None):
+    def __init__(self, dsn: str, *, connect_timeout_s: int = 5):
         if not dsn.startswith(("postgresql://", "postgres://")):
             raise ValueError("the vault needs a PostgreSQL DSN (postgresql://...)")
         self.dsn, self.timeout = dsn, connect_timeout_s
-        self.schema_file = Path(schema_file or SCHEMA_FILE)
 
     def _connect(self):
         import psycopg
@@ -173,10 +203,11 @@ class PostgresVaultStore:
             raise VaultUnavailable(f"the Noosphere database is unreachable ({type(exc).__name__})") from None
 
     def setup(self) -> None:
-        sql = self.schema_file.read_text(encoding="utf-8")
+        """Check only: this role cannot (and must not) create anything. The owner installs the schema (`apply_schema`)."""
         with self._connect() as conn:
-            conn.execute(sql)                      # CREATE ... IF NOT EXISTS: idempotent
-            conn.commit()
+            if conn.execute("SELECT to_regclass('noosphere.ledger') AS t").fetchone()["t"] is None:
+                raise VaultUnavailable("the Noosphere schema is not installed: run `python scripts/db/vault_setup.py` "
+                                       "(as the database owner)")
 
     # ---- helpers
     @staticmethod
@@ -230,9 +261,10 @@ class PostgresVaultStore:
             conn.commit()
 
     def card_set_sealed(self, card_id, sealed):
+        """Demo only (tamper-card): through the owner's recorded function, so `demo_restore` can undo it."""
         from psycopg.types.json import Jsonb
         with self._connect() as conn:
-            conn.execute("UPDATE noosphere.cards SET sealed=%s WHERE card_id=%s", (Jsonb(sealed), card_id))
+            conn.execute("SELECT noosphere.demo_set_sealed(%s, %s)", (card_id, Jsonb(sealed)))
             conn.commit()
 
     # ---- candidates
@@ -293,11 +325,15 @@ class PostgresVaultStore:
 
     def ledger_tamper(self, index):
         """Demo only: an out-of-band edit of one entry, as an intruder with database access would make."""
-        with self._connect() as conn:
-            conn.execute("SET LOCAL noosphere.demo_tamper = 'on'")     # the append-only trigger lets this one edit through
-            conn.execute("UPDATE noosphere.ledger SET body = jsonb_set(body, '{tampered}', 'true'::jsonb)"
-                         " WHERE idx=%s", (index,))
+        with self._connect() as conn:       # the owner's SECURITY DEFINER function: the only edit the trigger lets through
+            conn.execute("SELECT noosphere.demo_tamper_ledger(%s)", (index,))
             conn.commit()
+
+    def demo_restore(self):
+        with self._connect() as conn:
+            out = conn.execute("SELECT noosphere.demo_restore() AS r").fetchone()["r"]
+            conn.commit()
+            return out
 
     # ---- alerts
     def alert_add(self, row):
@@ -329,4 +365,23 @@ class PostgresVaultStore:
             conn.commit()
 
 
-__all__ = ["MemoryVaultStore", "PostgresVaultStore", "VaultStore", "VaultUnavailable"]
+def apply_schema(owner_dsn: str, vault_role: str, vault_password: str, *, schema_file: str | Path | None = None,
+                 demo: bool = True) -> None:
+    """Install or refresh the `noosphere` schema AS THE DATABASE OWNER and create/refresh the least-privilege role the
+    service connects as. Idempotent. `demo=False` also drops the demo-edit functions (a deployment with no demo controls)."""
+    import psycopg
+    from psycopg import sql
+    text = Path(schema_file or SCHEMA_FILE).read_text(encoding="utf-8")
+    with psycopg.connect(owner_dsn, autocommit=True, connect_timeout=15) as conn:
+        text = text.replace(':"vault_role"', sql.Identifier(vault_role).as_string(conn))
+        if not conn.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (vault_role,)).fetchone():
+            conn.execute(sql.SQL("CREATE ROLE {} LOGIN").format(sql.Identifier(vault_role)))
+        conn.execute(sql.SQL("ALTER ROLE {} WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS "
+                             "PASSWORD {}").format(sql.Identifier(vault_role), sql.Literal(vault_password)))
+        conn.execute(text)
+        if not demo:
+            conn.execute("DROP FUNCTION IF EXISTS noosphere.demo_tamper_ledger(bigint), "
+                         "noosphere.demo_set_sealed(text, jsonb), noosphere.demo_restore()")
+
+
+__all__ = ["MemoryVaultStore", "PostgresVaultStore", "VaultStore", "VaultUnavailable", "apply_schema"]

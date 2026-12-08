@@ -87,6 +87,15 @@ try {
     Write-Host "5/6 starting Neo4j, Qdrant and PostgreSQL"
     docker compose --env-file .env up -d
     if ($LASTEXITCODE -ne 0) { throw "docker compose failed: is Docker Desktop running?" }
+    # the Noosphere vault's own database role (em_vault: no ownership, append-only ledger, no access to the truth): its
+    # password is generated into .env once and never printed; the schema is installed here, as the owner, not by the agent
+    for ($i = 0; $i -lt 60; $i++) {
+        docker compose --env-file .env exec -T postgres pg_isready -U energymind *> $null
+        if ($LASTEXITCODE -eq 0) { break }
+        Start-Sleep -Seconds 2
+    }
+    & $py (Join-Path $root "scripts\db\vault_setup.py")
+    if ($LASTEXITCODE -ne 0) { throw "installing the Noosphere vault role failed (see above)" }
 
     if ($Dataset -eq "testbed") {
         Write-Host "   building and loading the jury testbed into PostgreSQL"

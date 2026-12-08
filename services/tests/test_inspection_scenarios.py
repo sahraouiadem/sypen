@@ -1,5 +1,5 @@
 """The inspection service is the only one that serves the scenarios' truth (design: labels and answer keys are read here
-and nowhere the agent or the stream can reach): GET /v1/evaluation/scenarios, on the inspector key."""
+and nowhere the agent or the stream can reach): GET /v1/evaluation/scenarios, on its own truth key (not the inspector key the agent holds)."""
 from __future__ import annotations
 
 import pandas as pd
@@ -7,7 +7,8 @@ from fastapi.testclient import TestClient
 
 from energymind_services.inspection.app import Inspector, create_app
 
-KEY = {"X-API-Key": "insp-k"}
+KEY = {"X-API-Key": "insp-k"}               # the inspector key: the agent holds it
+TRUTH_KEY = {"X-API-Key": "truth-k"}        # the answer key: the agent never does
 TRUTH = [{"id": "S1", "tier": "easy", "house": "house_01", "houses": ["house_01", "house_07"], "title": "t",
           "description": "d", "window": {"start": "2018-08-26T15:00:00+01:00", "end": "2018-08-26T16:30:00+01:00"},
           "stream_start": "2018-08-26T13:00:00+01:00", "expected_family": "physical_event", "expected_cause": "outage",
@@ -22,22 +23,32 @@ def make(scenarios=None) -> Inspector:
 
 def client(monkeypatch, scenarios=None) -> TestClient:
     monkeypatch.setenv("EMS_INSPECTOR_KEY", "insp-k")
+    monkeypatch.setenv("EMS_TRUTH_KEY", "truth-k")
     return TestClient(create_app(make(scenarios), settings={"poll_s": 3600}))
 
 
 def test_the_inspection_service_serves_the_scenarios_with_their_truth(monkeypatch):
-    out = client(monkeypatch, lambda: TRUTH).get("/v1/evaluation/scenarios", headers=KEY).json()
+    out = client(monkeypatch, lambda: TRUTH).get("/v1/evaluation/scenarios", headers=TRUTH_KEY).json()
     assert out == TRUTH and out[0]["expected_action_ids"] and out[0]["window"] and out[0]["expected_family"]
 
 
-def test_the_scenarios_need_the_inspector_key(monkeypatch):
+def test_the_scenarios_need_the_truth_key_and_the_agents_inspector_key_is_refused(monkeypatch):
     c = client(monkeypatch, lambda: TRUTH)
     assert c.get("/v1/evaluation/scenarios").status_code in (401, 403)
     assert c.get("/v1/evaluation/scenarios", headers={"X-API-Key": "admin-k"}).status_code in (401, 403)
+    assert c.get("/v1/evaluation/scenarios", headers=KEY).status_code in (401, 403)       # what the agent holds opens no truth
+    assert c.get("/v1/evaluation", headers=KEY).status_code == 200                         # ... only the aggregates
+    assert c.get("/v1/evaluation", headers=TRUTH_KEY).status_code in (401, 403)
+
+
+def test_without_a_truth_key_configured_the_scenarios_are_closed(monkeypatch):
+    c = client(monkeypatch, lambda: TRUTH)
+    monkeypatch.delenv("EMS_TRUTH_KEY")
+    assert c.get("/v1/evaluation/scenarios", headers=KEY).status_code == 503
 
 
 def test_a_dataset_without_scenarios_is_404(monkeypatch):
-    assert client(monkeypatch).get("/v1/evaluation/scenarios", headers=KEY).status_code == 404
+    assert client(monkeypatch).get("/v1/evaluation/scenarios", headers=TRUTH_KEY).status_code == 404
 
 
 def test_the_aggregate_evaluation_is_unchanged(monkeypatch):

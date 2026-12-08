@@ -12,11 +12,23 @@ export function kindOf(label: string | null | undefined, confidence: number | nu
   if (confidence != null && confidence < ABSTAIN_BELOW) return "unknown";
   return label === "physical_event" ? "real" : "data";
 }
+export type Family = Kind | "manip";
+/** Causes that mean someone may have altered what is reported (agent/contracts HYPOTHESIS_FAMILY, measurement side). */
+export const MANIP_CAUSES = new Set(["falsified_reporting", "delay_or_replay"]);
+export const hasManip = (r: Pick<Incident, "causes">) => (r.causes?.supported ?? []).some((c) => MANIP_CAUSES.has(c.split(":")[0]));
+/** What the chip says: a case the detector calls a grid event but whose supported causes include falsified reporting is
+ *  never shown as a real grid event, and never as an accusation either. */
+export const familyOf = (r: Pick<Incident, "label" | "confidence" | "causes">): Family => {
+  const k = kindOf(r.label, r.confidence);
+  return k === "real" && hasManip(r) ? "manip" : k;
+};
 export const KIND_TEXT: Record<Kind, { title: string; blurb: string }> = {
   real: { title: "Real grid event", blurb: "The network really changed. Grid action may be needed." },
   data: { title: "Data problem", blurb: "The grid is fine; a measurement is wrong. No grid action." },
   unknown: { title: "I don't know yet", blurb: "The evidence does not settle it. A person decides." },
 };
+
+export const MANIP_TEXT = { title: "Suspected tampering, to verify", blurb: "Some reported values may have been altered. Not a finding: someone has to check." };
 
 export type Phase = "investigating" | "person" | "closed" | "superseded" | "fallback";
 const WORKING = new Set(["evidence_received", "investigating", "retrieving", "proposing", "policy_evaluated"]);
@@ -32,9 +44,10 @@ export const PHASE_TEXT: Record<Phase, string> = { investigating: "The agent is 
 
 /** 0 = emergency (a real grid event), 1 = needs a decision, 2 = data problem being checked, 3 = done. */
 export function urgency(r: Incident): number {
-  const p = phaseOf(r), k = kindOf(r.label, r.confidence);
+  const p = phaseOf(r), k = familyOf(r);
   if (p === "closed" || p === "superseded") return 3;
   if (k === "real") return 0;
+  if (k === "manip") return 1;
   if (p === "person" || k === "unknown") return 1;
   return 2;
 }

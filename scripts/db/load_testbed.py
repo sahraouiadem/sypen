@@ -54,11 +54,11 @@ def read_env(path: Path | None) -> dict[str, str]:
     return {**out, **{k: v for k, v in os.environ.items() if v}}      # the shell wins
 
 
-def ensure_passwords(path: Path) -> list[str]:
+def ensure_passwords(path: Path, names: tuple[str, ...] = PW_VARS) -> list[str]:
     """Append (or fill) the role passwords in `.env` when missing, random, without printing them. Returns the names set."""
     text = path.read_text(encoding="utf-8") if path.is_file() else ""
     set_now = []
-    for name in PW_VARS:
+    for name in names:
         m = re.search(rf"(?m)^{name}=(.*)$", text)
         if m and m.group(1).strip():
             continue

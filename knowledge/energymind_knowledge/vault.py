@@ -5,7 +5,9 @@
     a reader's `retrieve` finds sealed ids in the index and opens each one through `cardvault.open_card`:
         OK            -> the card is returned with its integrity metadata, a ledger "read" is written
         anything else -> the card is NOT returned; a ledger event and an alert row (for the technical manager) are
-                         written; a TAMPERED card is quarantined (retrieval blocked) until someone acts on it
+                         written; a TAMPERED card is quarantined (retrieval blocked) until someone acts on it. A
+                         KEY_MISMATCH (this site's keys are not the ones the card was sealed with) is told at a lower
+                         severity and quarantines nothing: the card opens again once the right keys are back
 
 The ledger is a hash chain over events (publish, read, denied, revoke, tamper_detected). It records who (a role id or a
 site id), what card and when, never what the card says. Alerts are produced only by those real verification outcomes.
@@ -31,10 +33,12 @@ IDENTITY_WORDS = ("house", "node", "operator", "reviewer", "approver", "feeder",
 SIGNATURE_KEY = re.compile(r"(label|confidence|duration|channel|res|out)_[a-z_]+")
 SCOPE = re.compile(r"epoch:\d{4}-Q[1-4]/equipment:[A-Za-z0-9_.-]+")
 DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
-SEVERITY = {Outcome.UNAUTHORIZED: "high", Outcome.TAMPERED: "critical", Outcome.LEDGER_BROKEN: "critical"}
-KIND = {Outcome.UNAUTHORIZED: "unauthorized_access", Outcome.TAMPERED: "integrity", Outcome.LEDGER_BROKEN: "integrity"}
+SEVERITY = {Outcome.UNAUTHORIZED: "high", Outcome.TAMPERED: "critical", Outcome.LEDGER_BROKEN: "critical",
+            Outcome.KEY_MISMATCH: "medium"}
+KIND = {Outcome.UNAUTHORIZED: "unauthorized_access", Outcome.TAMPERED: "integrity", Outcome.LEDGER_BROKEN: "integrity",
+        Outcome.KEY_MISMATCH: "key_mismatch"}
 EVENT = {Outcome.OK: "read", Outcome.UNAUTHORIZED: "denied", Outcome.TAMPERED: "tamper_detected",
-         Outcome.LEDGER_BROKEN: "tamper_detected"}
+         Outcome.LEDGER_BROKEN: "tamper_detected", Outcome.KEY_MISMATCH: "key_mismatch"}
 LEDGER_WIDE = "*ledger*"
 
 
@@ -188,13 +192,14 @@ class Vault:
             origin_keys = self.keys.private(self.site)
             sealed = seal(card, self.site, {s: self.keys.public(s) for s in names}, origin_keys=origin_keys)
             fp = origin_keys.public.fingerprint
-            self.store.card_put({
+            put = self.store.card_put({
                 "card_id": card_id, "version": 1, "origin": self.site, "sealed": sealed, "status": "sealed",
                 "fingerprint": fp, "equipment_class": card["equipment_class"], "k": card["k"],
                 "valid_until": card["valid_until"], "candidate_id": candidate_id, "created_at": self._ts()})
-            self._log("publish", card_id, site=self.site, origin=self.site, recipients=names,
-                      content_hash=sealed["content_hash"], approved_by_role=role, candidate_id=candidate_id,
-                      k=card["k"], fingerprint=fp, version=1)
+            if put:                      # a racing approval stored it first: its publish entry is the only one
+                self._log("publish", card_id, site=self.site, origin=self.site, recipients=names,
+                          recipient_fingerprints=sealed["recipient_fingerprints"], content_hash=sealed["content_hash"],
+                          approved_by_role=role, candidate_id=candidate_id, k=card["k"], fingerprint=fp, version=1)
             existing = self.store.card_get(card_id)
         if self.index is not None and existing["status"] == "sealed":
             self.index.upsert(card_id, self._card_signature(existing), equipment_class=existing["equipment_class"] or "",
@@ -323,7 +328,8 @@ class Vault:
                 if record and status != "quarantined":
                     self._record(row["card_id"], row["origin"], opened)
                 out.append({**info, "integrity": {Outcome.TAMPERED: "tampered", Outcome.LEDGER_BROKEN: "ledger_broken",
-                                                  Outcome.UNAUTHORIZED: "unreadable"}[opened.outcome],
+                                                  Outcome.UNAUTHORIZED: "unreadable",
+                                                  Outcome.KEY_MISMATCH: "key_mismatch"}[opened.outcome],
                             "reason": opened.reason})
         return out
 
@@ -392,6 +398,20 @@ class Vault:
             raise KeyError(f"ledger entry {index}")
         self.store.ledger_tamper(index)
         return self.check_ledger(record=True)
+
+    def demo_restore(self) -> dict:
+        """Undo the demo tampering (a ledger entry's body, a card's envelope and the quarantine its failed check caused),
+        so the demo can be run again without wiping the vault. The restore itself goes on the ledger; the alerts raised
+        by the demo stay (they are history) until someone acknowledges them."""
+        done = self.store.demo_restore()
+        if self.index is not None:
+            for card_id in done["cards"]:
+                row = self.store.card_get(card_id)
+                if row is not None and row["status"] == "sealed":
+                    self.index.block(card_id, "sealed")       # retrieval is open again
+        if done["ledger"] or done["cards"]:
+            self._log("demo_restore", LEDGER_WIDE, site=self.site, ledger=done["ledger"], cards=done["cards"])
+        return {**done, "chain": self.check_ledger(record=False)}
 
     # ------------------------------------------------------------ the Noosphere page
     def public_card(self, row: dict) -> dict:

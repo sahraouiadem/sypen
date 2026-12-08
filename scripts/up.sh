@@ -53,6 +53,7 @@ if [ "$dataset_name" = "testbed" ]; then
   echo "5/6 starting Neo4j, Qdrant and PostgreSQL"
   docker compose --env-file .env up -d
   for _ in $(seq 1 60); do docker compose --env-file .env exec -T postgres pg_isready -U energymind >/dev/null 2>&1 && break; sleep 2; done
+  "$py" scripts/db/vault_setup.py   # the vault's own database role (em_vault): password generated into .env, schema installed as the owner
   "$py" detector/training/scripts/16_build_testbed.py
   "$py" scripts/db/load_testbed.py
   export EM_STACK_DATASET_CONFIG="$(cd services && "$py" -m energymind_services.data.datasets testbed)"
@@ -75,5 +76,7 @@ else echo "4/6 calibration: learned"; fi
 
 echo "5/6 starting Neo4j, Qdrant and PostgreSQL"
 docker compose --env-file .env up -d
+for _ in $(seq 1 60); do docker compose --env-file .env exec -T postgres pg_isready -U energymind >/dev/null 2>&1 && break; sleep 2; done
+"$py" scripts/db/vault_setup.py   # the vault's own database role (em_vault): password generated into .env, schema installed as the owner
 echo "6/6 starting the platform: http://127.0.0.1:8000/platform (sign in with OPERATOR_KEY from agent/.stack.env)"
 "$py" agent/scripts/run_stack.py --platform

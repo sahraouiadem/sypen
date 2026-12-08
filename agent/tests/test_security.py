@@ -105,6 +105,8 @@ def test_the_demo_controls_are_admin_only(sealed):
         assert client.post("/v1/security/demo/unauthorized-read", json={"card_id": cid, "as_site": "x"},
                            headers=who).status_code == 403
         assert client.post("/v1/security/demo/tamper-ledger", json={"index": 0}, headers=who).status_code == 403
+        for path in ("restore-ledger", "restore-card"):
+            assert client.post(f"/v1/security/demo/{path}", headers=who).status_code == 403
 
 
 def test_without_a_vault_the_routes_say_why(tmp_path):
@@ -202,6 +204,23 @@ def test_a_broken_ledger_returns_no_card_and_alerts(sealed):
     assert any(a["outcome"] == "LEDGER_BROKEN" for a in client.get("/v1/security/alerts", headers=TECH).json()["alerts"])
 
 
+def test_the_demo_tampering_can_be_undone_without_wiping_the_vault(sealed):
+    client, app, vault, cand, cid = sealed
+    assert client.post("/v1/security/demo/tamper-card", json={"card_id": cid}, headers=OPS).json()["outcome"] == "TAMPERED"
+    assert query(app, cand["signature"]).hits == []
+    r = client.post("/v1/security/demo/restore-card", headers=OPS)
+    assert r.status_code == 200 and r.json()["cards"] == [cid] and r.json()["chain"]["ok"] is True
+    assert query(app, cand["signature"]).hits                                # readable again, nothing was wiped
+    client.post("/v1/security/demo/tamper-ledger", json={"index": 0}, headers=OPS)
+    assert client.get("/v1/security/ledger/verify", headers=TECH).json()["ok"] is False and query(app, cand["signature"]).hits == []
+    r = client.post("/v1/security/demo/restore-ledger", headers=OPS)
+    assert r.json()["ledger"] == [0] and client.get("/v1/security/ledger/verify", headers=TECH).json()["ok"] is True
+    assert query(app, cand["signature"]).hits
+    assert [e for e in app.state.audit.read() if e.get("type") == "security_demo" and e.get("action") == "restore"]
+    ev = [e["event"] for e in client.get("/v1/security/ledger?limit=100", headers=TECH).json()["entries"]]
+    assert "demo_restore" in ev and ev.count("publish") == 1                 # the restore is on the ledger, the card was not re-published
+
+
 def test_approving_a_revoked_card_again_seals_nothing_new(sealed):
     client, app, vault, cand, cid = sealed
     client.post("/v1/security/cards/" + cid + "/revoke", json={"reason": "reissue"}, headers=OPR)
@@ -297,3 +316,13 @@ def test_an_alert_is_pushed_into_the_platform_live_stream(sealed):
     r = client.get(f"/v1/platform/stream?key=k-operator&after=0&budget=0&max_events={rows}")
     assert r.status_code == 200 and '"type": "security_alert"' in r.text and cid in r.text
     assert "ciphertext" not in r.text and "wrapped" not in r.text            # an alert names a card, never its contents
+
+
+def test_a_key_in_the_streams_query_never_reaches_the_access_log():
+    import logging
+    from energymind_agent.service.logredact import RedactKey, log_config, redact
+    assert redact("GET /v1/security/stream?key=sekret&max_events=1 HTTP/1.1") == "GET /v1/security/stream?key=***&max_events=1 HTTP/1.1"
+    rec = logging.LogRecord("uvicorn.access", logging.INFO, "", 0, '%s - "%s %s HTTP/%s" %d',
+                            ("127.0.0.1:5", "GET", "/v1/platform/stream?after=3&key=sekret", "1.1", 200), None)
+    assert RedactKey().filter(rec) and "sekret" not in rec.getMessage() and "after=3" in rec.getMessage()
+    assert log_config()["handlers"]["access"]["filters"] == ["redact_key"]      # wired into uvicorn's own access handler

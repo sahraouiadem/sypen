@@ -13,6 +13,9 @@ A card (the reduced lesson of one approved anomaly) travels between sites only a
     UNAUTHORIZED   the reader is not among the card's recipients (the ledger's list decides)
     TAMPERED       any byte of the envelope changed: wrapped key, nonce, ciphertext, signature, hash, origin, id
     LEDGER_BROKEN  the hash chain that vouches for the publish entry no longer verifies, so nothing it says is trusted
+    KEY_MISMATCH   the card does not open, but the ledger says it was sealed for / by keys other than this site's current
+                   ones (another checkout's key directory, a rotated key): NOT tampering, so nothing is quarantined and the
+                   card opens again once the right keys are back
 
 Private keys live only in a key directory (git-ignored `agent/keys/`); nothing here logs or prints one.
 """
@@ -51,6 +54,7 @@ class Outcome(str, Enum):
     UNAUTHORIZED = "UNAUTHORIZED"
     TAMPERED = "TAMPERED"
     LEDGER_BROKEN = "LEDGER_BROKEN"
+    KEY_MISMATCH = "KEY_MISMATCH"
 
 
 def _b64(b: bytes) -> str:
@@ -79,8 +83,14 @@ class PublicKeys:
         """Short, stable name of the signing key: what the console shows as 'signed by'."""
         return hashlib.sha256(self.sign).hexdigest()[:16]
 
+    @property
+    def kx_fingerprint(self) -> str:
+        """Short, stable name of the key-exchange key a card's data key is wrapped to."""
+        return hashlib.sha256(self.kx).hexdigest()[:16]
+
     def as_json(self) -> dict:
-        return {"site": self.site, "sign": _b64(self.sign), "kx": _b64(self.kx), "fingerprint": self.fingerprint}
+        return {"site": self.site, "sign": _b64(self.sign), "kx": _b64(self.kx), "fingerprint": self.fingerprint,
+                "kx_fingerprint": self.kx_fingerprint}
 
 
 @dataclass(frozen=True)
@@ -233,6 +243,10 @@ def seal(card: dict, origin: str, recipients: dict[str, PublicKeys] | list[Publi
             "ciphertext": _b64(ciphertext), "nonce": _b64(nonce),
             "signature": _b64(origin_keys.sign_private.sign(plaintext)),
             "wrapped_keys": {r.site: _wrap(data_key, r, card_id) for r in recips},
+            # who it was sealed by and for, as fingerprints: what lets a reader tell "my keys changed" from "the card was
+            # edited". Informational here; only the ledger's copy (published on the chain) is ever trusted to decide.
+            "origin_fingerprint": origin_keys.public.fingerprint,
+            "recipient_fingerprints": {r.site: r.kx_fingerprint for r in recips},
             "content_hash": content_hash_of(plaintext)}
 
 
@@ -263,6 +277,7 @@ def open_card(sealed: dict, reader_site: str, reader_keys: SiteKeys | None, ledg
     broken = ledger.first_broken()
     if broken is not None:
         return Opened(Outcome.LEDGER_BROKEN, reason=f"the ledger chain breaks at entry {broken}")
+    entry: dict = {}
     try:
         card_id = str(sealed["card_id"])
         entry = ledger.publish_entry(card_id)
@@ -292,14 +307,35 @@ def open_card(sealed: dict, reader_site: str, reader_keys: SiteKeys | None, ledg
         card = json.loads(plaintext.decode("utf-8"))
         if card.get("card_id") != card_id:
             return Opened(Outcome.TAMPERED, reason="the card inside names a different id")
-    except InvalidTag:
-        return Opened(Outcome.TAMPERED, reason="authenticated decryption failed (a wrapped key, the nonce or the "
-                                                "ciphertext changed)")
-    except InvalidSignature:
+    except (InvalidTag, InvalidSignature) as exc:
+        why = _key_mismatch(entry, reader_keys, public_keys)
+        if why:
+            return Opened(Outcome.KEY_MISMATCH, reason=why)
+        if isinstance(exc, InvalidTag):
+            return Opened(Outcome.TAMPERED, reason="authenticated decryption failed (a wrapped key, the nonce or the "
+                                                    "ciphertext changed)")
         return Opened(Outcome.TAMPERED, reason="the origin's signature does not verify")
     except Exception as exc:  # noqa: BLE001 - a malformed envelope is a damaged one
         return Opened(Outcome.TAMPERED, reason=f"the envelope is malformed ({type(exc).__name__})")
     return Opened(Outcome.OK, card=card, sealed_by=origin, fingerprint=pub.fingerprint, content_hash=chash)
+
+
+def _key_mismatch(entry: dict, reader_keys: SiteKeys | None, public_keys: Callable[[str], PublicKeys]) -> str:
+    """Why the card failed because of THIS SITE's keys, not because of the card: the publish entry (on the hash chain, so
+    trusted) names the key-exchange key the card was wrapped to and the key that signed it; when the keys held here have
+    other fingerprints, the failure says so. '' when they match (or the entry predates the fingerprints): a real failure."""
+    wanted = (entry.get("recipient_fingerprints") or {}).get(reader_keys.site) if reader_keys else None
+    if wanted and reader_keys.public.kx_fingerprint != wanted:
+        return ("this site's keys differ from the ones the card was sealed for (key-exchange key "
+                f"{reader_keys.public.kx_fingerprint}, sealed for {wanted})")
+    signer = entry.get("fingerprint")
+    try:
+        have = public_keys(str(entry.get("origin"))).fingerprint if signer else None
+    except Exception:  # noqa: BLE001 - no public key for the origin here is itself a mismatch of keys
+        have = "none"
+    if signer and have != signer:
+        return f"this site's keys differ from the ones the card was sealed by (signing key {have}, sealed by {signer})"
+    return ""
 
 
 # ---------------------------------------------------------------- the hash chain (shared by the ledger and its stores)

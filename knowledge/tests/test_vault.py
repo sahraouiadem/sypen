@@ -286,3 +286,57 @@ def test_a_scan_reports_the_integrity_of_every_stored_card_and_can_record():
     assert {x["card_id"]: x["integrity"] for x in v.scan()}[b] == "tampered" and v.alerts() == []
     v.scan(record=True)
     assert len(v.alerts()) == 1 and v.store.card_get(b)["status"] == "quarantined"
+
+
+# ---------------------------------------------------------------- another key set: an alert, never a quarantine
+def test_another_checkouts_keys_raise_a_key_mismatch_alert_and_quarantine_nothing():
+    v, alerts = make()
+    cid = sealed_card(v)
+    original = v.keys
+    v.keys = MemoryKeys()                                            # the stack was started from a second worktree
+    r = v.read(cid, "tunis-feeder")
+    assert r.outcome is Outcome.KEY_MISMATCH and r.card is None
+    assert r.alert["kind"] == "key_mismatch" and r.alert["severity"] == "medium"
+    assert "this site's keys differ from the ones the card was sealed for" in r.alert["reason"]
+    assert v.store.card_get(cid)["status"] == "sealed"               # not quarantined, not tampered
+    got = v.retrieve(SIG, **Q)
+    assert got.cards == [] and [x.outcome for x in got.quarantined] == [Outcome.KEY_MISMATCH]
+    assert [x["integrity"] for x in v.scan()] == ["key_mismatch"]
+    assert "tamper_detected" not in [e["body"]["event"] for e in v.store.ledger_rows()]
+    v.keys = original                                                # the right keys are back: the same card opens
+    assert v.read(cid, "tunis-feeder").outcome is Outcome.OK and [c.card_id for c in v.retrieve(SIG, **Q).cards] == [cid]
+
+
+def test_real_tampering_is_still_quarantined_with_the_original_keys():
+    v, _ = make()
+    cid = sealed_card(v)
+    assert v.demo_tamper_card(cid)["outcome"] == "TAMPERED" and v.store.card_get(cid)["status"] == "quarantined"
+
+
+# ---------------------------------------------------------------- the demo can be undone
+def test_the_demo_tampering_is_undone_and_the_cards_work_again():
+    v, _ = make()
+    cid = sealed_card(v)
+    v.demo_tamper_card(cid)
+    assert v.store.card_get(cid)["status"] == "quarantined" and v.retrieve(SIG, **Q).cards == []
+    out = v.demo_restore()
+    assert out["cards"] == [cid] and out["chain"]["ok"] is True
+    assert v.store.card_get(cid)["status"] == "sealed" and [c.card_id for c in v.retrieve(SIG, **Q).cards] == [cid]
+    v.demo_tamper_ledger(0)
+    assert v.check_ledger(record=False)["ok"] is False and v.retrieve(SIG, **Q).cards == []
+    out = v.demo_restore()
+    assert out["ledger"] == [0] and out["chain"]["ok"] is True
+    assert [c.card_id for c in v.retrieve(SIG, **Q).cards] == [cid]
+    assert "demo_restore" in [r["body"]["event"] for r in v.store.ledger_rows()]
+    assert v.demo_restore()["ledger"] == [] == v.demo_restore()["cards"]       # nothing left to undo, nothing written
+
+
+def test_a_racing_second_approval_writes_no_second_publish_entry():
+    v, _ = make()
+    cid = sealed_card(v)                                             # the first approval won: one card, one publish entry
+    v.store._cands["K-aaaa"]["status"] = "pending"                   # the loser still sees the candidate pending ...
+    real_get, seen = v.store.card_get, []
+    v.store.card_get = lambda c: None if not seen and not seen.append(c) else real_get(c)       # ... and no card yet
+    assert v.approve("K-aaaa", "operator")["card_id"] == cid
+    publishes = [r["body"] for r in v.store.ledger_rows() if r["body"]["event"] == "publish"]
+    assert len(publishes) == 1 and publishes[0]["approved_by_role"] == "client" and len(v.store.card_list()) == 1

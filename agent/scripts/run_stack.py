@@ -33,7 +33,8 @@ STACK_ENV = AGENT / ".stack.env"
 
 KEYS = ["SCOPE_SECRET", "DETECTOR_KEY", "APPROVALS_KEY", "OPS_KEY", "ADMIN_KEY", "CURATION_KEY", "REVIEWER_KEY",
         "OPERATOR_KEY", "BENCH_KEY", "TESTBENCH_KEY", "INSPECTOR_KEY", "CLIENT_KEY", "TECH_MANAGER_KEY",
-        "CUSTOMER_KEY_1", "CUSTOMER_KEY_2", "CUSTOMER_KEY_3"]     # one demo customer per key, each bound to one house
+        "CUSTOMER_KEY_1", "CUSTOMER_KEY_2", "CUSTOMER_KEY_3",       # one demo customer per key, each bound to one house
+        "TRUTH_KEY"]      # the answer key (GET /v1/evaluation/scenarios): held by the inspection service and the jury, NEVER the agent
 
 
 def secrets_file() -> dict[str, str]:
@@ -69,19 +70,71 @@ def knowledge_env() -> dict[str, str]:
     return {k: e[k] for k in ("NEO4J_URI", "NEO4J_USER", "NEO4J_PASSWORD", "QDRANT_URL") if e.get(k)}
 
 
+def owner_dsn(e: dict[str, str]) -> str:
+    """The compose superuser's DSN (POSTGRES_DSN, or built from POSTGRES_PASSWORD): used only by the owner scripts
+    (scripts/db/*.py), never handed to the agent or a service."""
+    return e.get("POSTGRES_DSN") or (
+        f"postgresql://energymind:{urllib.parse.quote(e['POSTGRES_PASSWORD'], safe='')}@127.0.0.1:5432/energymind"
+        if e.get("POSTGRES_PASSWORD") else "")
+
+
 def noosphere_env() -> dict[str, str]:
     """Secure Noosphere cards need the compose PostgreSQL: on when .env (or the shell) holds POSTGRES_DSN or
-    POSTGRES_PASSWORD, off otherwise (the security routes then say the vault is not configured). Never a fallback:
-    with it on and the database down, the agent refuses to start."""
+    POSTGRES_PASSWORD, off otherwise (the security routes then say the vault is not configured). The agent connects as
+    the least-privilege role em_vault (scripts/db/vault_setup.py makes it), NEVER as the compose superuser; with the
+    vault on and that role's password missing, the stack refuses to start. Never a fallback."""
     if os.environ.get("EM_NOOSPHERE_DSN"):
         return {}
     e = {**root_env(), **{k: v for k, v in os.environ.items() if k.startswith(("POSTGRES_", "QDRANT_"))}}
-    dsn = e.get("POSTGRES_DSN") or (
-        f"postgresql://energymind:{urllib.parse.quote(e['POSTGRES_PASSWORD'], safe='')}@127.0.0.1:5432/energymind"
-        if e.get("POSTGRES_PASSWORD") else "")
-    if not dsn:
+    if not owner_dsn(e):
         return {}
-    return {"EM_NOOSPHERE_DSN": dsn, **({"EM_QDRANT_URL": e["QDRANT_URL"]} if e.get("QDRANT_URL") else {})}
+    dsn = database_env("em_vault")
+    if not dsn:
+        raise SystemExit("the vault needs its own database role: run `python scripts/db/vault_setup.py` (it generates "
+                         "EM_VAULT_DB_PASSWORD into .env); the agent never connects as the database owner")
+    return {**dsn, **({"EM_QDRANT_URL": e["QDRANT_URL"]} if e.get("QDRANT_URL") else {})}
+
+
+def ensure_vault() -> None:
+    """The owner step before the agent starts (idempotent): install the schema and the em_vault role, then check the site
+    keys. Missing keys are generated only for a fresh vault: with sealed cards already stored, new keys could never open
+    them, so the stack stops and says how to get the right ones instead of silently replacing them."""
+    if os.environ.get("EM_NOOSPHERE_DSN"):
+        return
+    e = {**root_env(), **{k: v for k, v in os.environ.items() if k.startswith("POSTGRES_")}}
+    if not owner_dsn(e):
+        return
+    run = subprocess.run([str(SPY), str(ROOT / "scripts" / "db" / "vault_setup.py")], capture_output=True, text=True)
+    if run.returncode != 0:
+        raise SystemExit(f"cannot install the Noosphere vault role and schema: {(run.stderr or run.stdout).strip()[-300:]}")
+    kdir = Path(os.environ.get("EM_KEYS_DIR") or AGENT / "keys")
+    if not kdir_complete(kdir):
+        n = sealed_cards(database_env("em_vault")["EM_NOOSPHERE_DSN"])
+        if n:
+            raise SystemExit(f"the vault holds {n} sealed card(s) but the site keys are missing in {kdir}: new keys could "
+                             "never open them. Copy agent/keys from the checkout that sealed them (or point EM_KEYS_DIR "
+                             "at it); delete the cards only if you mean to start the vault over.")
+    subprocess.run([str(SPY), str(ROOT / "scripts" / "keys.py"), "--dir", str(kdir)], check=True, capture_output=True, text=True)
+
+
+def kdir_complete(kdir: Path) -> bool:
+    from energymind_knowledge.cardvault import ALL_SITES, KeyStore
+    return all(KeyStore(kdir).has_private(site) for site in ALL_SITES)
+
+
+def sealed_cards(dsn: str) -> int:
+    """How many sealed cards the vault holds (read as the vault role); 0 when it cannot be read: a fresh vault."""
+    try:
+        import psycopg
+        with psycopg.connect(dsn, connect_timeout=10) as conn:
+            return int(conn.execute("SELECT count(*) FROM noosphere.cards").fetchone()[0])
+    except Exception:  # noqa: BLE001
+        return 0
+
+
+# what the agent process never inherits from the shell: the database owner's and the other roles' secrets, and the answer key
+AGENT_NEVER = {"POSTGRES_DSN", "POSTGRES_PASSWORD", "EM_APP_DB_PASSWORD", "EM_INSPECTOR_DB_PASSWORD", "EM_TRUTH_KEY",
+               "TRUTH_KEY"}
 
 
 def ports() -> dict[str, int]:
@@ -129,15 +182,18 @@ def source_paths() -> tuple[str, str, str]:
 
 
 def database_env(role: str) -> dict[str, str]:
-    """The jury testbed's database roles (scripts/db/testbed.sql): EMS_PG_APP_DSN for every service (em_app reads the
-    readings), EMS_PG_INSPECTOR_DSN for the inspection service alone (em_inspector reads the truth). Built from .env's
+    """The database roles: EMS_PG_APP_DSN for every service (em_app reads the readings), EMS_PG_INSPECTOR_DSN for the
+    inspection service alone (em_inspector reads the truth), EM_NOOSPHERE_DSN for the agent's vault (em_vault, which can
+    reach neither; scripts/db/testbed.sql and noosphere.sql). Built from .env's
     POSTGRES_DSN host/port/database and the role's own generated password; empty when either is not set."""
     var, pw_var = {"em_app": ("EMS_PG_APP_DSN", "EM_APP_DB_PASSWORD"),
-                   "em_inspector": ("EMS_PG_INSPECTOR_DSN", "EM_INSPECTOR_DB_PASSWORD")}[role]
-    e = {**root_env(), **{k: v for k, v in os.environ.items() if k in ("POSTGRES_DSN", pw_var)}}
-    if not e.get("POSTGRES_DSN") or not e.get(pw_var):
+                   "em_inspector": ("EMS_PG_INSPECTOR_DSN", "EM_INSPECTOR_DB_PASSWORD"),
+                   "em_vault": ("EM_NOOSPHERE_DSN", "EM_VAULT_DB_PASSWORD")}[role]
+    e = {**root_env(), **{k: v for k, v in os.environ.items() if k in ("POSTGRES_DSN", "POSTGRES_PASSWORD", pw_var)}}
+    base = owner_dsn(e)
+    if not base or not e.get(pw_var):
         return {}
-    u = urllib.parse.urlsplit(e["POSTGRES_DSN"])
+    u = urllib.parse.urlsplit(base)
     host = u.hostname or "127.0.0.1"
     netloc = f"{role}:{urllib.parse.quote(e[pw_var], safe='')}@{host}" + (f":{u.port}" if u.port else "")
     return {var: urllib.parse.urlunsplit((u.scheme, netloc, u.path, u.query, ""))}
@@ -189,8 +245,9 @@ def env_for(s: dict[str, str], p: dict[str, int], state: Path) -> dict[str, dict
         # the simulated inspector (design 2026-11-27, 5.5): the only reader of the truth; the agent never calls it
         "inspection": {**{k: v for k, v in svc.items() if k != "EMS_PG_APP_DSN"},     # this one service reads the truth
                        "EMS_AGENT_URL": url["agent"], "EMS_INSPECTOR_KEY": s["INSPECTOR_KEY"],
+                       "EMS_TRUTH_KEY": s["TRUTH_KEY"],            # the answer-key route's own key: the agent never holds it
                        "EMS_REPLAY_URL": url["replay"], **database_env("em_inspector")},
-        "agent": {**{k: v for k, v in os.environ.items() if not k.startswith("EMS_")},
+        "agent": {**{k: v for k, v in os.environ.items() if not k.startswith("EMS_") and k not in AGENT_NEVER},
                   "EM_INSPECTOR_API_KEY": s["INSPECTOR_KEY"], "EM_INSPECTION_URL": url["inspection"],
                   "EM_HMAC_SECRET": s["SCOPE_SECRET"], "EM_DETECTOR_API_KEY": s["DETECTOR_KEY"],
                   "EM_APPROVALS_API_KEY": s["APPROVALS_KEY"], "EM_OPS_API_KEY": s["OPS_KEY"],
@@ -236,6 +293,7 @@ def start(state: Path | None = None, *, quiet: bool = False) -> tuple[list[subpr
         raise SystemExit(f"the services are not installed ({SPY}); see docs/layer/GUIDE.md")
     s, p = secrets_file(), ports()
     state = state or AGENT / "data" / "stack"
+    ensure_vault()                    # the owner step (schema, em_vault, site keys) comes before anything reads .env's role password
     envs = env_for(s, p, state)
     envs["agent"].update(customer_env(s, house_ids()))          # one demo customer per key, on the dataset's houses
     out = subprocess.DEVNULL if quiet else None
@@ -261,8 +319,6 @@ def start(state: Path | None = None, *, quiet: bool = False) -> tuple[list[subpr
                                            "--port", str(p["graph"]), "--log-level", "warning"],
                                           cwd=SERVICES, env=envs["graph"], stdout=out, stderr=out))
             wait(f"http://127.0.0.1:{p['graph']}/healthz", "graph")
-        if envs["agent"].get("EM_NOOSPHERE_DSN"):         # the site keys for secure cards (idempotent, git-ignored)
-            subprocess.run([str(SPY), str(ROOT / "scripts" / "keys.py")], check=True, capture_output=True, text=True)
         procs.append(subprocess.Popen([str(APY), "-m", "energymind_agent.service"], cwd=AGENT, env=envs["agent"],
                                       stdout=out, stderr=out))
         wait(f"http://127.0.0.1:{p['agent']}/healthz", "agent")
