@@ -28,7 +28,8 @@ export const KIND_TEXT: Record<Kind, { title: string; blurb: string }> = {
   unknown: { title: "I don't know yet", blurb: "The evidence does not settle it. A person decides." },
 };
 
-export const MANIP_TEXT = { title: "Suspected tampering, to verify", blurb: "Some reported values may have been altered. Not a finding: someone has to check." };
+// the wording of the security_check action (configs/locales): readings that disagree, something to check on site; the AI never accuses
+export const MANIP_TEXT = { title: "Readings to verify on site", blurb: "The readings disagree in a way a meter's seals, enclosure and link should be checked for. Not a finding: someone has to check." };
 
 export type Phase = "investigating" | "person" | "closed" | "superseded" | "fallback";
 const WORKING = new Set(["evidence_received", "investigating", "retrieving", "proposing", "policy_evaluated"]);

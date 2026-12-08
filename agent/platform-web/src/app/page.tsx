@@ -37,14 +37,14 @@ export default function SignIn() {
         <Logo />
         <div className="relative max-w-lg">
           <h1 className="text-[40px] font-semibold leading-[1.1] tracking-tight">A grid that says what it knows, and what it does not.</h1>
-          <p className="mt-5 text-[16px] leading-relaxed text-white/75">Every alert tells a real grid event from a data problem, shows how sure the AI is, who decides, and keeps the trace of every decision.</p>
-          <ul className="mt-8 space-y-3 text-[14px] text-white/80">
+          <p className="mt-5 text-[16px] leading-relaxed text-white/85">Every alert tells a real grid event from a data problem, shows how sure the AI is, who decides, and keeps the trace of every decision.</p>
+          <ul className="mt-8 space-y-3 text-[14px] text-white/85">
             <li className="flex gap-3"><span className="mt-2 h-1.5 w-1.5 rounded-full bg-[#6fa4ff]" />STEG operator: the live neighbourhood and every case</li>
             <li className="flex gap-3"><span className="mt-2 h-1.5 w-1.5 rounded-full bg-[#6fa4ff]" />Technical manager: security of shared knowledge, results</li>
             <li className="flex gap-3"><span className="mt-2 h-1.5 w-1.5 rounded-full bg-[#6fa4ff]" />Customer: your own home only, in plain words</li>
           </ul>
         </div>
-        <p className="relative text-[12px] text-white/50">TSYP14 Phase 2 · simulated feeder, injected anomalies: not field results.</p>
+        <p className="relative text-[12px] text-white/70">TSYP14 Phase 2 · simulated feeder, injected anomalies: not field results.</p>
       </section>
       <section className="flex items-center justify-center bg-canvas p-8">
         <form onSubmit={submit} className="em-in w-full max-w-sm rounded-2xl border border-line bg-white p-8 shadow-pop">

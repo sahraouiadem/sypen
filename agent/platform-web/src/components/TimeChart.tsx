@@ -67,19 +67,20 @@ export default function TimeChart({ t, lines, unit, height = 200, band, yRange, 
       };
       const opts: uPlot.Options = {
         width: el.clientWidth || 600, height, hooks: mk,
-        legend: { live: true }, padding: [8, 12, 0, 0],
+        legend: { live: true }, padding: [8, 30, 0, 0],
         cursor: { drag: { x: false, y: false }, points: { size: 7 } },
         scales: { x: { time: true }, y: { range: yRange ? () => yRange : (_u, min, max) => {
           const p = ((max - min) || 1) * 0.12;
           return [Math.min(min - p, include?.[0] ?? Infinity), Math.max(max + p, include?.[1] ?? -Infinity)];
         } } },
         axes: [
-          { stroke: "#5a6a7e", font: "11.5px Inter Variable, sans-serif", grid: { stroke: "#edf1f6", width: 1 }, ticks: { show: false },
-            values: (_u, v) => v.map((x) => hhmm(x)) },
+          { stroke: "#5a6a7e", font: "11.5px Inter Variable, sans-serif", grid: { stroke: "#edf1f6", width: 1 }, ticks: { show: false }, space: 72,
+            // a tick at midnight names the day, so a 48-hour axis never repeats the same hours unlabelled
+            values: (_u, v) => v.map((x) => (hhmm(x) === "00:00" ? new Date(x * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : hhmm(x))) },
           { stroke: "#5a6a7e", font: "11.5px Inter Variable, sans-serif", grid: { stroke: "#edf1f6", width: 1 }, ticks: { show: false }, size: 52,
             values: (_u, v) => v.map((x) => x.toFixed(decimals > 1 ? 1 : decimals)) },
         ],
-        series: [{ label: "Time", value: (_u, v) => (v == null ? "" : new Date(v * 1000).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })) },
+        series: [{ label: "Time", value: (_u, v, _si, idx) => { const x = v ?? (idx == null ? (data.current[0] as number[]).at(-1) : undefined); return x == null ? "" : new Date(x * 1000).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }); } },
           ...lines.map((l) => ({ label: l.label, stroke: l.color, width: l.width ?? 1.6, dash: l.dash, spanGaps: false,
             fill: l.fill ? `${l.color}1f` : undefined, points: { show: false },
             // off the plot the legend shows the latest value; on a gap, a dash (never "n/a")

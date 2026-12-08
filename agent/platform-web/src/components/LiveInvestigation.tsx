@@ -79,14 +79,17 @@ export default function LiveInvestigation({ rows }: { rows: Incident[] | undefin
   const id = row ? encodeURIComponent(row.investigation_id) : null;
   const d = useGet<Detail>(id ? `/v1/platform/incidents/${id}` : null, { refetchMs: 10000 });
   const t = useGet<Trace>(id ? `/v1/investigations/${id}/trace` : null, { refetchMs: 10000 });
-  const [replay, setReplay] = useState<number | null>(null);
-  useEffect(() => { setReplay(null); }, [row?.investigation_id]);
+  // the replay belongs to the case it was started on: a newer case ends it
+  const [rp, setRp] = useState<{ id: string; n: number } | null>(null);
+  const replay = rp && rp.id === row?.investigation_id ? rp.n : null;
+  const setReplay = (n: number | null) => setRp(n == null || !row ? null : { id: row.investigation_id, n });
   const total = t.data?.turns.length ?? 0;
   useEffect(() => {
     if (replay == null) return;
     if (replay >= total) { const h = setTimeout(() => setReplay(null), 1500); return () => clearTimeout(h); }
     const h = setTimeout(() => setReplay(replay + 1), 1100);
     return () => clearTimeout(h);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [replay, total]);
 
   if (!row) return <Card className="mt-5 p-5 text-[13.5px] text-muted">No investigation yet. The agent is watching the feeder and opens one when the detector flags a house.</Card>;

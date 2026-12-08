@@ -13,7 +13,7 @@ const ASSET = new Set(["pv_underperformance", "battery_charge_failure", "battery
 const BENIGN = new Set(["benign_new_load", "benign_pv_ramp"]);
 const MANIP = new Set(["falsified_reporting", "delay_or_replay"]);
 type Filter = "all" | Kind | "manip" | "equipment" | "benign";
-const FILTERS: [Filter, string][] = [["all", "All kinds"], ["real", "Real grid event"], ["data", "Data problem"], ["manip", "Suspected manipulation"], ["unknown", "I don't know yet"], ["equipment", "Home equipment"], ["benign", "Normal life"]];
+const FILTERS: [Filter, string][] = [["all", "All kinds"], ["real", "Real grid event"], ["data", "Data problem"], ["manip", "Readings to verify on site"], ["unknown", "I don't know yet"], ["equipment", "Home equipment"], ["benign", "Normal life"]];
 
 function matches(r: Incident, f: Filter): boolean {
   const lead = r.causes?.supported ?? [];

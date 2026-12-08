@@ -3,19 +3,22 @@ import type { UseQueryResult } from "@tanstack/react-query";
 import { useMemo } from "react";
 import TimeChart from "@/components/TimeChart";
 import { Async, Card, Unavailable, cx } from "@/components/ui";
-import { kindOf, type Kind } from "@/lib/domain";
+import { kindOf, MANIP_CAUSES, MANIP_TEXT, type Kind } from "@/lib/domain";
 import type { Replay, Step } from "@/lib/types";
 import { cap, causeName, houseShort, LABELS } from "@/lib/words";
 
-type Cell = Kind | "normal";
-const CELL: Record<Cell, string> = { normal: "bg-[#bfe0cf]", data: "bg-warn-bar", real: "bg-danger", unknown: "bg-[#7c5cc4]" };
-const CELL_WORD: Record<Cell, string> = { normal: "normal", data: "data problem", real: "real grid event", unknown: "unsure" };
+type Cell = Kind | "normal" | "manip";
+const CELL: Record<Cell, string> = { normal: "bg-[#bfe0cf]", data: "bg-warn-bar", real: "bg-danger", unknown: "bg-[#7c5cc4]", manip: "bg-[#0e7c86]" };
+const CELL_WORD: Record<Cell, string> = { normal: "normal", data: "data problem", real: "real grid event", unknown: "unsure", manip: MANIP_TEXT.title.toLowerCase() };
 
 /** The detector's answer for one house at one step: normal, or the kind its label and probability give. */
 const cellOf = (s: Step, h: string): Cell | null => {
   const x = s.scores?.[h];
   if (!x) return null;
-  return x.label === "normal" ? "normal" : kindOf(x.label, x.p);
+  if (x.label === "normal") return "normal";
+  const k = kindOf(x.label, x.p);
+  // a "grid event" whose fault is falsified reporting is never drawn as a real grid event
+  return k === "real" && x.fault && MANIP_CAUSES.has(x.fault.split(":")[0]) ? "manip" : k;
 };
 /** The dataset's own wall-clock time: the first 19 characters, never converted to the browser's zone. */
 const wall = (iso: string) => new Date(iso.slice(0, 19));

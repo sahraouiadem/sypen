@@ -1,9 +1,9 @@
 "use client";
 import { Html, Line } from "@react-three/drei";
 import { useQuery } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import * as THREE from "three";
-import { CITIES, project } from "@/lib/geo";
+import { CITIES, FEEDER_GOV, govAreas, project, type Gov, type Pt } from "@/lib/geo";
 import { C } from "./palette";
 
 type Geo = { features: { geometry: { type: string; coordinates: number[][][][] | number[][][] } }[] };
@@ -15,8 +15,41 @@ async function loadGeo(): Promise<Geo> {
   return r.json();
 }
 
+export type CellProps = {
+  interactive: boolean; hover: Gov | null; focus: Gov | null;
+  onHover: (g: Gov | null, at?: { x: number; y: number }) => void; onPick: (g: Gov) => void;
+};
+
+/** The 24 governorates as approximate areas (nearest seat, cut to the outline): hoverable at country level, one click picks. */
+function Cells({ rings, interactive, hover, focus, onHover, onPick }: CellProps & { rings: Pt[][] }) {
+  const cells = useMemo(() => govAreas(rings).map((a) => ({
+    gov: a.gov,
+    geo: new THREE.ShapeGeometry(a.polys.map((p) => new THREE.Shape(p.map(([x, y]) => new THREE.Vector2(x, y))))),
+    lines: a.polys.map((p) => [...p, p[0]].map(([x, y]) => new THREE.Vector3(x, DEPTH + 0.015, -y))),
+  })), [rings]);
+  useEffect(() => () => cells.forEach((c) => c.geo.dispose()), [cells]);
+  return (
+    <group>
+      {cells.map(({ gov, geo, lines }) => {
+        const on = hover?.name === gov.name, sel = focus?.name === gov.name, live = gov.name === FEEDER_GOV.name;
+        return (
+          <group key={gov.name}>
+            <mesh geometry={geo} rotation={[-Math.PI / 2, 0, 0]} position={[0, DEPTH + 0.012, 0]}
+              raycast={interactive ? undefined : () => null}
+              onPointerMove={(e) => { e.stopPropagation(); onHover(gov, { x: e.nativeEvent.offsetX, y: e.nativeEvent.offsetY }); }}
+              onPointerOut={() => onHover(null)} onClick={(e) => { e.stopPropagation(); onPick(gov); }}>
+              <meshBasicMaterial color={live ? C.line : on || sel ? "#f5a524" : C.line} transparent depthWrite={false} opacity={on ? 0.34 : sel ? 0.26 : live ? 0.1 : 0} />
+            </mesh>
+            {lines.map((pts, i) => <Line key={i} points={pts} color={on || sel ? "#0b2547" : "#9fb2cc"} lineWidth={on || sel ? 1.6 : 0.7} />)}
+          </group>
+        );
+      })}
+    </group>
+  );
+}
+
 /** The country, extruded a little, with its outline and the cities. The outline is a small public-domain file. */
-export default function CountryMap({ labels }: { labels: boolean }) {
+export default function CountryMap({ labels, cells }: { labels: boolean; cells?: CellProps }) {
   const q = useQuery({ queryKey: ["tunisia"], queryFn: loadGeo, staleTime: Infinity, retry: 1 });
   const parts = useMemo(() => {
     const g = q.data;
@@ -30,7 +63,8 @@ export default function CountryMap({ labels }: { labels: boolean }) {
     });
     const geometry = new THREE.ExtrudeGeometry(shapes, { depth: DEPTH, bevelEnabled: false });
     const lines = polys.map((rings) => rings[0].map(([lo, la]) => { const [x, y] = project(lo, la); return new THREE.Vector3(x, DEPTH + 0.02, -y); }));
-    return { geometry, lines };
+    const rings = polys.map((r) => r[0].map(([lo, la]) => project(lo, la) as Pt));
+    return { geometry, lines, rings };
   }, [q.data]);
 
   if (!parts) return null;
@@ -43,6 +77,7 @@ export default function CountryMap({ labels }: { labels: boolean }) {
       </mesh>
       {/* a screen-width outline would cross the houses once zoomed in: drawn only at country / region level */}
       {labels && parts.lines.map((pts, i) => <Line key={i} points={pts} color={C.outline} lineWidth={1.6} />)}
+      {labels && cells && <Cells rings={parts.rings} {...cells} />}
       {CITIES.map((c) => {
         const [x, y] = project(c.lon, c.lat);
         return (

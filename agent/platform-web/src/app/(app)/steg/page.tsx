@@ -1,11 +1,13 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import AlertsColumn, { openForSteg } from "@/components/Alerts";
+import LiveInvestigation from "@/components/LiveInvestigation";
+import { DataEntering, StreamHeat } from "@/components/StreamPanels";
 import TimeChart from "@/components/TimeChart";
-import { Async, Card, CardHead, Kpi, PageTitle } from "@/components/ui";
-import { headline, kindOf, urgency, who } from "@/lib/domain";
-import { useGet, useReplay } from "@/lib/hooks";
+import { Async, Card, Kpi, PageTitle, Unavailable } from "@/components/ui";
+import { dataClock, headline, kindOf, urgency, who } from "@/lib/domain";
+import { useGet, useReducedMotion, useReplay } from "@/lib/hooks";
 import type { Feeder, Incident, TrafoSeries } from "@/lib/types";
 import { why } from "@/lib/api";
 import type { HouseInfo, Level } from "@/scene/LiveScene";
@@ -23,18 +25,32 @@ export default function LivePage() {
   const [level, setLevel] = useState<Level>("tunisia");
   const [selected, setSelected] = useState<string | null>(null);
 
+  // on opening the map starts on Tunisia and flies by itself to the neighbourhood (a jump when motion is reduced); the
+  // first thing the operator does with the map stops it
+  const reduced = useReducedMotion();
+  const [ready, setReady] = useState(false);
+  const intro = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const stopIntro = useCallback(() => { intro.current.forEach(clearTimeout); intro.current = []; }, []);
+  useEffect(() => {
+    if (!ready) return;
+    intro.current = reduced ? [setTimeout(() => setLevel("neighbourhood"), 0)]
+      : [setTimeout(() => setLevel("region"), 1100), setTimeout(() => setLevel("neighbourhood"), 2500)];
+    return stopIntro;
+  }, [ready, reduced, stopIntro]);
+  const userLevel = useCallback((l: Level) => { stopIntro(); setLevel(l); }, [stopIntro]);
+
   const open = useMemo(() => (inc.data ? openForSteg(inc.data) : []), [inc.data]);
   const power = rep.data?.summary?.power_kw;
+  // a house is coloured by its latest OPEN case only: closed and replaced cases are not in `open`, and an older open
+  // case of the same house does not keep it red once a newer one exists
   const info = useMemo(() => {
-    const m: Record<string, HouseInfo> = {};
-    for (const r of [...open].reverse()) {          // most urgent last: it wins
+    const latest: Record<string, Incident> = {};
+    for (const r of open) {
       for (const n of r.nodes?.length ? r.nodes : r.node ? [r.node] : []) {
-        const red = urgency(r) === 0;
-        if (m[n]?.status === "red" && !red) continue;
-        m[n] = { status: red ? "red" : "amber", caseText: headline(r) };
+        if (!latest[n] || (r.start ?? r.updated_at) > (latest[n].start ?? latest[n].updated_at)) latest[n] = r;
       }
     }
-    return m;
+    return Object.fromEntries(Object.entries(latest).map(([n, r]) => [n, { status: urgency(r) === 0 ? "red" : "amber", caseText: headline(r) } as HouseInfo]));
   }, [open]);
 
   const houses = feeder.data?.houses.length ?? 0;
@@ -44,8 +60,14 @@ export default function LivePage() {
   const demand = power ? Object.values(power).reduce((a, b) => a + b, 0) : null;
 
   const tl = trafo.data;
-  const lines = useMemo(() => (tl ? [{ label: "Transformer loading", values: tl.loading_pct, color: "#1d5fd1", fill: true }] : []), [tl]);
-  const vlines = useMemo(() => (tl ? [{ label: "Transformer voltage", values: tl.voltage_v, color: "#0b2547" }] : []), [tl]);
+  // the dataset's own wall clock on the axis, as on the stream panels
+  const tt = useMemo(() => (tl ? tl.t.map((x) => (typeof x === "string" ? new Date(x.slice(0, 19)).getTime() / 1000 : x)) : []), [tl]);
+  const lines = useMemo(() => (tl?.loading_pct ? [{ label: "Loading", values: tl.loading_pct, color: "#1d5fd1", fill: true }] : []), [tl]);
+  const vlines = useMemo(() => (tl?.voltage_v ? [{ label: "Voltage", values: tl.voltage_v, color: "#0b2547" }] : []), [tl]);
+  const lastOf = (v: (number | null)[] | null | undefined) => v?.findLast((x) => x != null) ?? null;
+  const lastAt = tl ? dataClock(String(tl.t.at(-1) ?? "")) : "";
+  const loadNow = lastOf(tl?.loading_pct), voltNow = lastOf(tl?.voltage_v);
+  const big = (v: number | null, unit: string) => <span className="num text-[22px] font-semibold leading-none text-ink">{v == null ? "no reading" : `${v.toFixed(unit === "%" ? 0 : 1)} ${unit}`}</span>;
 
   return (
     <>
@@ -62,20 +84,37 @@ export default function LivePage() {
 
       <div className="grid grid-cols-[minmax(0,1fr)_380px] items-start gap-5">
         <Scene feeder={feeder.data ?? null} feederError={feeder.isError ? why(feeder.error) : feeder.data?.source?.startsWith("unavailable") ? feeder.data.source : null}
-          power={power ?? {}} info={info} level={level} onLevel={setLevel} selected={selected} onSelect={setSelected}
+          power={power ?? {}} info={info} level={level} onLevel={userLevel} onReady={() => setReady(true)} selected={selected} onSelect={setSelected}
           onOpen={(h) => router.push(`/steg/house/?h=${encodeURIComponent(h)}`)} height={600} />
         <AlertsColumn rows={inc.data} error={inc.error} loading={inc.isPending}
-          className={level === "tunisia" || level === "region" ? "h-[600px]" : "sticky top-[72px] h-[calc(100vh-96px)] max-h-[760px]"} />
+          className="h-[600px]" />
       </div>
+
+      <LiveInvestigation rows={inc.data} />
+      <StreamHeat q={rep} />
+      <DataEntering q={rep} />
 
       <div className="mt-5 grid grid-cols-2 gap-5">
         <Card>
-          <CardHead title="Transformer loading" note={tl ? `rated ${tl.rating_kva} kVA · last 48 h, live` : "%"} />
-          <div className="p-4"><Async q={trafo} what="the transformer series">{() => <TimeChart t={tl!.t} lines={lines} unit="%" decimals={1} height={200} />}</Async></div>
+          <div className="p-5">
+            <div className="flex items-start justify-between gap-4"><h2 className="text-[15px] font-semibold tracking-tight">Transformer loading</h2>{big(loadNow, "%")}</div>
+            <p className="mt-1 text-[12.5px] text-muted">Share of the transformer&rsquo;s rating in use{tl?.rating_kva ? ` (${tl.rating_kva} kVA)` : ""}. Above 100 % it overheats; that zone is shaded. Last 48 hours of the transformer meter.</p>
+            {lastAt && <p className="mt-1 text-[12px] text-muted">last point <b className="num text-ink">{lastAt}</b></p>}
+          </div>
+          <div className="px-4 pb-4"><Async q={trafo} what="the transformer series">{() => tl!.loading_pct
+            ? <TimeChart t={tt} lines={lines} unit="%" decimals={1} height={210} shade={[{ from: 100, to: 1e9, color: "rgba(217,45,32,0.09)" }]} include={[0, 120]} now="now" />
+            : <Unavailable what="the transformer loading" reason={tl!.missing?.loading ?? "the store holds no loading series"} />}</Async></div>
         </Card>
         <Card>
-          <CardHead title="Transformer voltage" note="last 48 h, live" />
-          <div className="p-4"><Async q={trafo} what="the transformer series">{() => <TimeChart t={tl!.t} lines={vlines} unit="V" decimals={1} height={200} />}</Async></div>
+          <div className="p-5">
+            <div className="flex items-start justify-between gap-4"><h2 className="text-[15px] font-semibold tracking-tight">Transformer voltage</h2>{big(voltNow, "V")}</div>
+            <p className="mt-1 text-[12.5px] text-muted">Low-voltage side. The allowed band is 230 V &plusmn; 10 % (EN 50160){tl?.band ? `, ${tl.band[0]} to ${tl.band[1]} V` : ""}, shaded. Last 48 hours of the transformer meter.</p>
+            {lastAt && <p className="mt-1 text-[12px] text-muted">last point <b className="num text-ink">{lastAt}</b></p>}
+          </div>
+          <div className="px-4 pb-4"><Async q={trafo} what="the transformer series">{() => tl!.voltage_v
+            ? <TimeChart t={tt} lines={vlines} unit="V" decimals={1} height={210} shade={tl!.band ? [{ from: tl!.band[0], to: tl!.band[1], color: "rgba(6,118,71,0.09)" }] : undefined}
+                include={tl!.band ? [tl!.band[0] - 4, tl!.band[1] + 4] : undefined} now="now" />
+            : <Unavailable what="the transformer voltage" reason={tl!.missing?.voltage ?? "the store holds no voltage series"} />}</Async></div>
         </Card>
       </div>
       <p className="mt-3 text-[12px] text-muted">{open[0] ? `Most urgent now: ${who(open[0])}, ${headline(open[0]).toLowerCase()}.` : ""}</p>

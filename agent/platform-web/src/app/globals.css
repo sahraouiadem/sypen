@@ -29,7 +29,8 @@ body { font-family: var(--font-sans); -webkit-font-smoothing: antialiased; min-w
 :focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; border-radius: 4px; }
 .num { font-variant-numeric: tabular-nums; }
 button { cursor: pointer; }
-button:disabled { cursor: not-allowed; opacity: 0.55; }
+/* disabled keeps readable text: a flat grey button, not a faded one */
+button:disabled { cursor: not-allowed; background: #e5eaf2; color: #475569; border-color: #d3dbe6; }
 
 /* uPlot, matched to the cards */
 .uplot { font-family: var(--font-sans); }
