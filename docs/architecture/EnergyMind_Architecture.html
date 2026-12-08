@@ -991,7 +991,7 @@
     <li><b>Truth firewall:</b> <span class="mono">test_truth_never_reaches_the_agent.py</span>.</li>
     <li><b>Elimination discipline (ADR-6):</b> <span class="mono">test_check_eliminations.py</span>.</li>
     <li><b>Live equals offline scoring:</b> <span class="mono">test_v4_bundle.py</span> (a window with 28 days of history equals the whole year; the exported model gives the teammate's probabilities).</li>
-    <li><b>Sealed cards:</b> the vault's behaviour (approval gate, k-anonymity, tamper, unauthorized read, broken ledger) is tested in <span class="mono">knowledge/tests</span> and <span class="mono">agent/tests</span> on an in-memory store; the PostgreSQL store has not been run live (chapter 12).</li>
+    <li><b>Sealed cards:</b> the vault's behaviour (approval gate, k-anonymity, tamper, unauthorized read, broken ledger) is tested in <span class="mono">knowledge/tests</span> and <span class="mono">agent/tests</span> on an in-memory store, and the same store-contract tests pass against a live PostgreSQL 17 container (8 Dec 2026); the jury testbed is loaded in that database.</li>
     <li><b>Merge:</b> <span class="mono">services/tests/test_merge.py</span>; the model files are pinned by a hash test, so the merge cannot change the model.</li>
     <li><b>Contracts:</b> versioned schema tests through contract 2.7 (<span class="mono">contracts/tests</span>); a case candidate has no identity fields.</li>
     <li>Suites: <span class="mono">services/tests</span>, <span class="mono">physics/tests</span>, <span class="mono">agent/tests</span>, <span class="mono">knowledge/tests</span> (a live-Groq suite is excluded by default).</li>
