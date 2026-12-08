@@ -105,6 +105,7 @@ class Inquiry:
     belief: dict | None = None            # the weighed evidence: probability per cause (design 2026-11-28)
     supported_answers: int = 0            # checks/laws that gave a real answer
     belief_prior: dict | None = None      # the detector's own start (the evidence must raise the leader above it)
+    evidence_notes: dict = field(default_factory=dict)   # evidence id -> {kind, produced_by, summary}: what the value models read
 
     @property
     def opened_by(self) -> str:

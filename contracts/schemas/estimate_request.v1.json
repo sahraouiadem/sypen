@@ -42,5 +42,5 @@
   "title": "EstimateRequest",
   "type": "object",
   "$id": "https://energymind.tn/schemas/v1/estimate_request.json",
-  "x-contract-version": "2.5.0"
+  "x-contract-version": "2.7.0"
 }

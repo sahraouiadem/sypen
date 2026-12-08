@@ -135,6 +135,11 @@ function describe(e) {
     case "input_rejected": return `<span class="warn-text">Verdict rejected (${esc(e.reason)}): outside this agent's scope</span>`;
     case "certificate_ignored": return `Retrieval certificate ignored (${esc(e.reason)}): past cases not used as hints`;
     case "shadow_not_executed": return `Shadow mode: <b>${esc(e.action)}</b> would be ${esc(e.authority)}, recorded but NOT executed`;
+    case "action_approved": return `A person approved ${esc(e.action)}`;
+    case "action_overridden": return `A person overrode ${esc(e.action)} with another action`;
+    case "value_computed": return e.computable ? `Value of ${esc(e.action)}: ${esc(e.amount)} ${esc(e.unit)}` : `Value of ${esc(e.action)} not computable: ${esc(e.reason)}`;
+    case "value_claim_check": return `<span class="warn-text">Value of ${esc(e.action)} failed the claim check and was dropped</span>`;
+    case "workorder_opened": return `Work order ${esc(e.work_order_id)} opened for ${esc(e.action)} at ${esc(e.node_id)}`;
     case "action_expired": return `<span class="warn-text">Action ${esc((e.action_hash || "").slice(0, 10))} expired before a decision: nothing executed</span>`;
     case "more_evidence_requested": return `Operator ${esc(e.operator_id)} asked for more evidence: ${esc(e.reason || "")}. The agent investigates again`;
     case "superseded": return `Approval refused: ${esc((e.reason || "").replaceAll("_", " "))}. A new incident version is required`;

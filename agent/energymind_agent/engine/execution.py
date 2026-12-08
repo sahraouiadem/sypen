@@ -91,6 +91,11 @@ class ExecutionSteps:
             action = c.ProposedAction.model_validate(p["action"])
             dec = c.PolicyDecision.model_validate(p["decision"])
             if self._execute(s, req, proposal, action, dec, approval_id=p["approval_id"]) != "deferred":
+                # who decided what, for the audit (the scorecard counts approved / overridden from these entries)
+                self._trace({"type": "action_approved" if p["resolution"] == "approved" else "action_overridden",
+                             "incident_id": req.incident.incident_id, "incident_version": req.incident.incident_version,
+                             "action": action.action, "action_hash": p["hash"], "executed_hash": p["exec_hash"],
+                             "operator_id": p.get("operator_id"), "approval_id": p["approval_id"]})
                 s["decisions"].setdefault(p["exec_hash"], p["decision"])
                 if p["exec_hash"] != p["hash"]:
                     s["resolved"][p["hash"]] = p["resolution"]
@@ -149,6 +154,12 @@ class ExecutionSteps:
             state["executed"][h] = st.model_dump(mode="json")
             self._trace({"type": "execution_result", "incident_id": req.incident.incident_id, "action": action.action,
                          "action_hash": h, "state": st.state, "detail": st.detail})
+            wo = self.store.workorder_by_action(h) if st.state == "succeeded" else None
+            if wo is not None:
+                self._trace({"type": "workorder_opened", "incident_id": req.incident.incident_id,
+                             "work_order_id": wo["work_order_id"], "action": action.action, "action_hash": h,
+                             "node_id": wo["node_id"], "approver_id": wo["approver_id"],
+                             "approval_id": wo["approval_id"], "due": wo["due"]})
             return "done"
 
     def _status(self, key: str) -> c.ExecutionState | None:
@@ -282,7 +293,7 @@ class ExecutionSteps:
         s = self._resume_graph(thread, {
             "kind": "execute", "hash": orig_hash, "exec_hash": exec_hash, "resolution": resolution,
             "action": action.model_dump(mode="json"), "decision": decision.model_dump(mode="json"),
-            "approval_id": record.approval_id})
+            "approval_id": record.approval_id, "operator_id": record.operator_id})
         if exec_hash not in s["executed"] and s["resolved"].get(exec_hash) != "shadow":
             self.store.release_decision(thread, orig_hash)
             raise EngineError("DEPENDENCY_UNAVAILABLE", "audit log unavailable: the action was not executed")

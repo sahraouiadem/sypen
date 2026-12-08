@@ -62,7 +62,7 @@ def test_under_trust_forces_review():
 
 def test_decision_is_bound_to_the_request_hash_and_policy_version():
     d = evaluate_action(preq("flag_sample", "unresolved", .5, 1, False), POL, NOW)
-    assert d.action_hash == "sha256:" + "a" * 64 and d.policy_version == "policy-1.4" and d.request_id == "R1"
+    assert d.action_hash == "sha256:" + "a" * 64 and d.policy_version == "policy-1.5" and d.request_id == "R1"
 
 
 def test_decision_expiry_follows_the_policy_table():
@@ -145,4 +145,4 @@ def test_scored_case_is_unchanged_by_the_flag_only_rule():
 
 
 def test_policy_version_is_1_4():
-    assert POL["version"] == "policy-1.4"
+    assert POL["version"] == "policy-1.5"

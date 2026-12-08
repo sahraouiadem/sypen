@@ -1,6 +1,6 @@
 """EnergyMind agent-layer contracts (v2). Import from here, never redefine."""
 from .canonical import action_hash, canonical_json, sha256_of
-from .common import (CONTRACT_VERSION, DATA_REPAIR_ACTIONS, HYPOTHESIS_FAMILY, MUTATING_ACTIONS,
+from .common import (CONTRACT_VERSION, DATA_REPAIR_ACTIONS, FIELD_ACTIONS, HYPOTHESIS_FAMILY, MUTATING_ACTIONS,
                      SUBTYPE_TO_KIND, ActionType, Channel, ConfidenceComponents, HypothesisKind,
                      HypothesisStatus, VerdictLabel, families_of, kind_of)
 from .context import (path_to_source, shared_path_impedance, AssetType, Boundary, Branch, BusRef, ChannelKind, ExternalGrid, LoadModel, MeasuredChannel,
@@ -25,6 +25,7 @@ from .tools import (AssetContext, AssetContextRequest, CaseHit, CaseQuery, Check
                     EvidenceCertificate, EvidenceRecord, EvidenceRequest, Neighbour, ReviewStatus,
                     SimulationRequest, SimulationResult, ToolCallRecord, ToolName)
 from .validation import proposal_violations
+from .value import ActionValue, RankedAction, ValueDriver, WorkOrder, WorkOrderDraft, WorkOrderStatus, WorkOrderStatusIn
 from .verdict import PhysicsCheckV1, TopFeature, VerdictV1
 
 __all__ = [name for name in dir() if not name.startswith("_")]

@@ -44,6 +44,14 @@ export function sentence(e) {
     case "more_evidence_requested": return "A person asked for more evidence.";
     case "action_rejected": return `A person rejected an action: ${esc(e.reason)}.`;
     case "action_expired": return "An action expired before anyone decided.";
+    case "action_approved": return `A person approved ${esc(actionName(e.action))}.`;
+    case "action_overridden": return `A person overrode ${esc(actionName(e.action))} with another action.`;
+    case "value_computed": return e.computable
+      ? `Value of ${esc(actionName(e.action))}: ${esc(e.amount)} ${esc(e.unit)}${(e.assumptions || []).length ? ` (assumes ${esc(e.assumptions.join(", "))})` : ""}, from ${esc((e.evidence_ids || []).join(", "))}.`
+      : `The value of ${esc(actionName(e.action))} is not computable: ${esc(e.reason)}.`;
+    case "value_claim_check": return `The value of ${esc(actionName(e.action))} failed the claim check and was dropped: ${esc((e.failures || []).join("; "))}.`;
+    case "workorder_opened": return `Work order ${esc(e.work_order_id)} opened for ${esc(actionName(e.action))} at ${esc(e.node_id)}, due ${esc(e.due)}.`;
+    case "workorder_status": return `Work order ${esc(e.work_order_id)} is now ${esc(e.to)}${e.via === "inspection_report" ? ", closed by the inspection report" : ""}.`;
     case "effect_reverted": return "A person reverted an applied action.";
     case "outcome_reviewed": return "A reviewed outcome was recorded; it can become a shared lesson.";
     case "watchdog_fallback": return "A stalled investigation received the safe fallback from the watchdog.";

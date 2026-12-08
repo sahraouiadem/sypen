@@ -50,7 +50,9 @@ def test_physics_only_case_runs_to_a_proposal(tmp_path):
     env = _physics_env(tmp_path)
     eng, res, st = _run(env)
     assert res.proposal is not None and c.proposal_violations(res.proposal, env.request) == []
-    assert {a.action for a in res.proposal.proposed_actions} <= {"flag_sample", "request_inspection"}
+    # policy-1.5: an L7 break also proposes the field actions; the loop below checks they all wait for a person
+    assert {a.action for a in res.proposal.proposed_actions} <= {"flag_sample", "request_inspection", "dispatch_crew",
+                                                                 "notify_customers"}
     assert st["lead_basis"] == "physics_unscored"
     assert not [k for k, e in st["evidence"].items() if e["kind"] == "model_run"]        # gap d: nothing downstream needs it
     by_hash = {a.action_hash: a.action for a in res.proposal.proposed_actions}

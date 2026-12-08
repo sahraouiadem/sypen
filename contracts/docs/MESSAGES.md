@@ -1,4 +1,4 @@
-# EnergyMind message reference (contract v2.6.0)
+# EnergyMind message reference (contract v2.7.0)
 
 **Generated from the code. Do not edit.** Regenerate with `python scripts/build_message_reference.py`; a test fails if this file is stale or a message is missing.
 
@@ -10,7 +10,7 @@ Contents:
 - C. Feeder, physics and check service: `AssetContextRequest`, `AssetContext`, `EvidenceRequest`, `EvidenceRecord`, `CheckRequest`, `CheckResult`, `CheckCapabilities`, `EstimateRequest`, `EstimateResult`, `LawRequest`, `LawReport`, `SimulationRequest`, `SimulationResult`
 - D. Retrieval (GraphRAG, Neo4j, Qdrant): `GridContext`, `NodeContext`, `CaseQuery`, `EvidenceCertificate`
 - E. Governance (policy, approvals, executor): `PolicyRequest`, `PolicyDecision`, `ApprovalRecord`, `ResumeRequest`, `ExecutionRequest`, `ExecutionState`
-- F. Operator interface: `InvestigationResource`, `Proposal`, `ErrorBody`
+- F. Operator interface: `InvestigationResource`, `Proposal`, `ErrorBody`, `WorkOrder`, `WorkOrderStatusIn`
 - G. Shared learning: `ReviewedOutcome`, `CaseCandidate`, `CaseReference`
 - H. Data, ingestion and events: `WindowManifest`, `MeasurementQuery`, `MeasurementBatch`, `EventEnvelope`, `InvestigationRequest`, `ToolCallRecord`
 
@@ -1836,7 +1836,7 @@ POST /v1/policy/evaluate (Phase 2) or policy.route() adapter (Phase 1). One per 
 | `incident_version` | integer | required | min 1 |
 | `evidence_version` | sha256 hash | required |  |
 | `proposal_id` | identifier | required | min length 1; max length 128 |
-| `action` | enum `ActionType` (flag_sample \| advisory_estimate \| quarantine_channel \| request_inspection \| recalibrate_meter \| isolate_load) | required |  |
+| `action` | enum `ActionType` | required |  |
 | `action_hash` | sha256 hash | required |  |
 | `node_id` | identifier | required | min length 1; max length 128 |
 | `channels` | list[string] | optional |  |
@@ -2172,6 +2172,9 @@ Example (`examples/50_investigation_resource.json`):
     ],
     "recommended_check": "on_site_terminal_voltage",
     "escalation_reason": "ambiguous_hypotheses",
+    "weighed": null,
+    "ranked_actions": [],
+    "case_value": null,
     "explanation": {
       "text": "La tension de H12 est basse alors que les voisins (229,4 V) et le compteur amont sont normaux : un creux réseau est exclu. Un biais du capteur et un défaut de branchement restent possibles ; une mesure aux bornes est nécessaire. Recalibrage non proposé.",
       "language": "fr",
@@ -2240,6 +2243,8 @@ Example (`examples/50_investigation_resource.json`):
 | `recommended_check` | string \| null | optional |  |
 | `escalation_reason` | enum `EscalationReason` | required |  |
 | `weighed` | object \| null | optional | 2.6.0: {cause, p, close_min} when the case closed on the weighed evidence (estimates from measured checks) |
+| `ranked_actions` | list[`RankedAction`] | optional | 2.7.0: up to four of the proposed actions, ranked by the value computed from evidence, then by reversibility; each with its work-order draft. Order only: authority stays with the policy.; max items 4 |
+| `case_value` | `ActionValue` \| null | optional | 2.7.0: what the case delivers even when no action is asked, e.g. an avoided dispatch |
 | `explanation` | `Explanation` | required |  |
 | `status` | enum `ProposalStatus` (proposed \| unresolved \| fallback) | required |  |
 | `agent_version` | string | required |  |
@@ -2252,9 +2257,10 @@ Example (`examples/50_investigation_resource.json`):
 - Every evidence id cited by a claim, a check or a hypothesis must be declared in `evidence_ids` or `contradiction_ids`.
 - Every `proposed_actions[].action_hash` must equal the canonical action hash (`energymind_contracts.canonical.action_hash`) and be unique.
 - A **data-repair action** (`quarantine_channel`, `advisory_estimate`) is refused while any grid-family hypothesis is still open.
-- An **asset-mutating action** (`recalibrate_meter`, `isolate_load`) is refused while several hypotheses are open.
+- An **asset-mutating action** (`recalibrate_meter`, `isolate_load`, `remote_meter_restart`) is refused while several hypotheses are open.
 - If hypotheses of more than one family are open, `escalation_reason` must not be `none`; `status=unresolved` also needs a reason.
 - `proposed_actions` may be empty only for a `normal` verdict or when the single non-eliminated hypothesis is a supported benign cause.
+- `ranked_actions` (2.7.0, at most 4) are numbered 1, 2, 3 in order, each is one of `proposed_actions`, and every evidence id it or its value cites is the case's own.
 - `checks_run` has at most 3 entries; `confidence` and `verdict_label` are copied from the verdict (checked against the request by `proposal_violations`).
 
 Example (`examples/20_proposal.json`):
@@ -2361,6 +2367,9 @@ Example (`examples/20_proposal.json`):
   ],
   "recommended_check": "on_site_terminal_voltage",
   "escalation_reason": "ambiguous_hypotheses",
+  "weighed": null,
+  "ranked_actions": [],
+  "case_value": null,
   "explanation": {
     "text": "La tension de H12 est basse alors que les voisins (229,4 V) et le compteur amont sont normaux : un creux réseau est exclu. Un biais du capteur et un défaut de branchement restent possibles ; une mesure aux bornes est nécessaire. Recalibrage non proposé.",
     "language": "fr",
@@ -2416,6 +2425,80 @@ Example (`examples/90_error_stale.json`):
     "expected_version": 3,
     "current_version": 4
   }
+}
+```
+
+### WorkOrder
+
+**Flow:** agent → operator UI / client. `GET /v1/workorders[/{id}]`. Opened when an approver approves a field action (2.7.0); `approver_id` comes from the approver's key.
+
+Created when an approver approves (or overrides to) an action that has a work-order template.
+
+| field | type | presence | rules |
+|---|---|---|---|
+| `work_order_id` | identifier | required | min length 1; max length 128 |
+| `investigation_id` | identifier \| null | optional | min length 1; max length 128 |
+| `incident_id` | identifier | required | min length 1; max length 128 |
+| `incident_version` | integer | required | min 1 |
+| `action` | enum `ActionType` | required |  |
+| `action_hash` | sha256 hash | required |  |
+| `approval_id` | identifier \| null | optional | min length 1; max length 128 |
+| `approver_id` | identifier | required | from the approver's key, never from a request body; min length 1; max length 128 |
+| `node_id` | identifier | required | min length 1; max length 128 |
+| `who` | string | required |  |
+| `what` | string | required |  |
+| `where` | identifier | required | min length 1; max length 128 |
+| `due` | datetime (timezone required) | required |  |
+| `checklist` | list[string] | optional |  |
+| `status` | enum `WorkOrderStatus` (open \| in_progress \| done \| cancelled) | optional | default `open` |
+| `outcome_note` | string | optional | max length 500; default `` |
+| `created_at` | datetime (timezone required) | required |  |
+| `updated_at` | datetime (timezone required) | required |  |
+
+Example (`examples/73_work_order.json`):
+
+```json
+{
+  "work_order_id": "WO-3f9a1c2b7d10",
+  "investigation_id": "INV-I17-3",
+  "incident_id": "I17",
+  "incident_version": 3,
+  "action": "dispatch_crew",
+  "action_hash": "sha256:db6c273e829cdf161ab31a376bd5e11eff848e8a66f1cea5ed0473cff3e9ed25",
+  "approval_id": "A-9c1e5d2f40aa",
+  "approver_id": "op-1",
+  "node_id": "H12",
+  "who": "Field crew",
+  "what": "Go to H12, find and repair the fault that the evidence points to, and restore supply.",
+  "where": "H12",
+  "due": "2026-07-14T21:15:30Z",
+  "checklist": [
+    "Confirm the situation on site",
+    "Locate the fault",
+    "Restore supply"
+  ],
+  "status": "open",
+  "outcome_note": "",
+  "created_at": "2026-07-14T17:15:30Z",
+  "updated_at": "2026-07-14T17:15:30Z"
+}
+```
+
+### WorkOrderStatusIn
+
+**Flow:** operator or client → agent. `POST /v1/workorders/{id}/status`; done and cancelled are final; the same status twice is a no-op.
+
+| field | type | presence | rules |
+|---|---|---|---|
+| `status` | enum `WorkOrderStatus` (open \| in_progress \| done \| cancelled) | required |  |
+| `note` | string | optional | max length 500; default `` |
+
+Example (`examples/74_work_order_status.json`):
+
+```json
+{
+  "status": "done",
+  "note": "cable joint replaced, supply restored"
 }
 ```
 
@@ -2492,6 +2575,7 @@ Example (`examples/71_case_candidate.json`):
   ],
   "proposed_scope": "epoch:2026-Q4/equipment:smart-1ph",
   "expires_at": "2026-08-13T17:15:30Z",
+  "origin": "reviewed",
   "signature": {}
 }
 ```
@@ -2533,7 +2617,8 @@ Example (`examples/72_case_reference.json`):
   "reviewer_id": "rev-02",
   "reason": "",
   "source_hash": "sha256:dfb3377a1b453d6fc88ea5c86e66469ffb5c513897306de92f826928eb4451aa",
-  "valid_until": "2026-08-13T17:15:30Z"
+  "valid_until": "2026-08-13T17:15:30Z",
+  "origin": "reviewed"
 }
 ```
 
@@ -3025,6 +3110,29 @@ Example (`examples/44_tool_call_record.json`):
 | `channels` | list[string] | optional |  |
 | `feeder_id` | identifier \| null | optional | min length 1; max length 128 |
 
+### ActionValue
+
+| field | type | presence | rules |
+|---|---|---|---|
+| `value_model` | string | required | name in configs/actions.yaml; min length 1; max length 64 |
+| `computable` | boolean | required |  |
+| `unit` | string \| null | optional | customer_minutes \| kWh \| TND \| truck_rolls_avoided \| peak_loading_pct |
+| `amount` | number \| null | optional |  |
+| `tnd_equivalent` | number \| null | optional | ranking aid only; rests on `assumptions` |
+| `label` | string \| null | optional | e.g. 'avoided cost (assumption)'; max length 80 |
+| `figures` | map[string → number] | optional | named intermediate numbers (customers, kWh...) |
+| `drivers` | list[`ValueDriver`] | optional |  |
+| `evidence_ids` | list[identifier] | optional | the evidence the figure rests on |
+| `assumptions` | list[string] | optional | keys of configs/value.yaml the figure used |
+| `notes` | list[string] | optional | what is deliberately NOT claimed; max items 8 |
+| `reason` | string \| null | optional | why it cannot be computed (or was dropped); max length 300 |
+| `text` | string | optional | the value in words; its numbers are claim-checked; max length 600; default `` |
+| `claim_check` | one of `passed` \| `failed` \| `not_run` | optional | default `not_run` |
+
+**Rules the schema cannot show (enforced by the contract):**
+
+- A `computable` value needs `unit`, `amount` and at least one driver; one that is not computable must say `reason` and carries no amount (2.7.0: a value is never a placeholder number).
+
 ### Boundary
 
 | field | type | presence | rules |
@@ -3211,7 +3319,7 @@ Example (`examples/44_tool_call_record.json`):
 | `max_llm_calls` | integer | optional | min 0; max 20; default `8` |
 | `deadline` | datetime (timezone required) | required |  |
 | `allowed_tools` | list[string] | optional |  |
-| `allowed_actions` | list[enum `ActionType` (flag_sample \| advisory_estimate \| quarantine_channel \| request_inspection \| recalibrate_meter \| isolate_load)] | required | read from policy.yaml by the producer, never hard-coded; min items 1 |
+| `allowed_actions` | list[enum `ActionType`] | required | read from policy.yaml by the producer, never hard-coded; min items 1 |
 | `policy_version` | string | required |  |
 
 ### LawResult
@@ -3389,7 +3497,7 @@ Example (`examples/44_tool_call_record.json`):
 
 | field | type | presence | rules |
 |---|---|---|---|
-| `action` | enum `ActionType` (flag_sample \| advisory_estimate \| quarantine_channel \| request_inspection \| recalibrate_meter \| isolate_load) | required |  |
+| `action` | enum `ActionType` | required |  |
 | `scope` | `ActionScope` | required |  |
 | `params` | map[string → number \| integer \| string \| boolean] | optional |  |
 | `rationale` | string | required | max length 500 |
@@ -3407,6 +3515,22 @@ Example (`examples/44_tool_call_record.json`):
 **Rules the schema cannot show (enforced by the contract):**
 
 - `inferred=true` requires `source=inferred`.
+
+### RankedAction
+
+| field | type | presence | rules |
+|---|---|---|---|
+| `rank` | integer | required | min 1; max 4 |
+| `action` | enum `ActionType` | required |  |
+| `action_hash` | sha256 hash | required | hash of the matching entry of proposed_actions |
+| `authority` | one of `auto` \| `human` | required |  |
+| `title` | string | required | min length 1; max length 120 |
+| `why` | string | required | the reason, with the evidence ids it rests on; min length 1; max length 500 |
+| `evidence_ids` | list[identifier] | optional |  |
+| `confidence` | number \| null | optional | the case's own weighed probability of the causes this action answers; None = not weighed. Never the detector's confidence relabelled.; min 0.0; max 1.0 |
+| `confidence_basis` | string \| null | optional | max length 80 |
+| `value` | `ActionValue` | required |  |
+| `work_order` | `WorkOrderDraft` \| null | optional |  |
 
 ### SymptomFinding
 
@@ -3433,6 +3557,25 @@ Example (`examples/44_tool_call_record.json`):
 | `meter_id` | identifier \| null | optional | min length 1; max length 128 |
 | `transformer_id` | identifier | required | min length 1; max length 128 |
 
+### ValueDriver
+
+| field | type | presence | rules |
+|---|---|---|---|
+| `name` | string | required | min length 1; max length 64 |
+| `value` | number | required |  |
+| `evidence_id` | identifier \| null | optional | the evidence record that holds the number; min length 1; max length 128 |
+| `source` | one of `evidence` \| `window` \| `config` | required | evidence: read from a check/law/footprint record; window: counted from the case's own time window; config: a parameter of configs/value.yaml (also listed in `assumptions`) |
+
+### WorkOrderDraft
+
+| field | type | presence | rules |
+|---|---|---|---|
+| `who` | string | required | the role that carries it out; min length 1; max length 120 |
+| `what` | string | required | min length 1; max length 300 |
+| `where` | identifier | required | the node (house, meter or section) the work is about; min length 1; max length 128 |
+| `due` | datetime (timezone required) | required |  |
+| `checklist` | list[string] | optional | max items 12 |
+
 ### ZoneSubgraph
 
 | field | type | presence | rules |
@@ -3445,7 +3588,7 @@ Example (`examples/44_tool_call_record.json`):
 
 ## Enumerations (the only accepted values)
 
-- `ActionType`: `flag_sample`, `advisory_estimate`, `quarantine_channel`, `request_inspection`, `recalibrate_meter`, `isolate_load`
+- `ActionType`: `flag_sample`, `advisory_estimate`, `quarantine_channel`, `request_inspection`, `recalibrate_meter`, `isolate_load`, `dispatch_crew`, `notify_customers`, `billing_review`, `security_check`, `relief_plan`, `remote_meter_restart`
 - `AssetType`: `house`, `factory`, `farm`, `pv`, `storage`, `ev_charger`, `load`, `other`
 - `Authority`: `auto`, `human`, `none`
 - `ChannelKind`: `instantaneous`, `mean`, `min`, `max`, `register`
@@ -3465,6 +3608,7 @@ Example (`examples/44_tool_call_record.json`):
 - `ToolName`: `get_asset_context`, `get_evidence`, `run_supported_check`, `simulate_hypothesis`, `retrieve_cases`, `propose_action`, `evaluate_laws`
 - `Unit`: `V`, `A`, `W`, `var`, `VA`, `Hz`, `Wh`, `varh`, `1`
 - `VerdictLabel`: `normal`, `measurement_problem`, `physical_event`, `unresolved`
+- `WorkOrderStatus`: `open`, `in_progress`, `done`, `cancelled`
 
 ## Event payloads (EventEnvelope.payload)
 

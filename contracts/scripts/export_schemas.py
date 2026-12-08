@@ -49,6 +49,8 @@ MODELS = {
     "measurement_batch": c.MeasurementBatch,
     "law_request": c.LawRequest,
     "law_report": c.LawReport,
+    "work_order": c.WorkOrder,
+    "work_order_status": c.WorkOrderStatusIn,
 }
 
 out = ROOT / "schemas"

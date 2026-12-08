@@ -241,5 +241,5 @@
   "title": "GridContext",
   "type": "object",
   "$id": "https://energymind.tn/schemas/v1/grid_context.json",
-  "x-contract-version": "2.5.0"
+  "x-contract-version": "2.7.0"
 }

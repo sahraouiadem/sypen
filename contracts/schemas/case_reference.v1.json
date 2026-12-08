@@ -79,6 +79,13 @@
       "format": "date-time",
       "title": "Valid Until",
       "type": "string"
+    },
+    "origin": {
+      "default": "reviewed",
+      "description": "2.6.0: where the card's verified cause came from",
+      "pattern": "^(reviewed|simulated_inspection|check_confirmed|weighed)$",
+      "title": "Origin",
+      "type": "string"
     }
   },
   "required": [
@@ -95,5 +102,5 @@
   "title": "CaseReference",
   "type": "object",
   "$id": "https://energymind.tn/schemas/v1/case_reference.json",
-  "x-contract-version": "2.5.0"
+  "x-contract-version": "2.7.0"
 }

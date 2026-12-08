@@ -42,7 +42,7 @@ def verdict(node: str = "H12", *, label: str = "unresolved", conf: float = 0.45,
     return c.VerdictV1(
         incident_id=incident, node_id=node, start=NOW - timedelta(minutes=20), end=NOW - timedelta(minutes=5),
         probs=probs, label=label, confidence=conf, channels=list(channels),
-        physics_checks=checks or [], model_version="detector-v1", policy_version="policy-1.4",
+        physics_checks=checks or [], model_version="detector-v1", policy_version="policy-1.5",
         window_id="W44", evidence_ids=list(evidence), missing=list(missing), hypotheses=list(hypotheses),
         novel_regime=novel)
 
@@ -58,5 +58,5 @@ def request(verdicts=None, *, version: int = 1, max_checks: int = 3, deadline_s:
             feeder_id="F1", opened_at=NOW - timedelta(minutes=15), verdicts=verdicts,
             topology_snapshot_id="G44"),
         constraints=c.InvestigationConstraints(
-            max_checks=max_checks, deadline=NOW + timedelta(seconds=deadline_s), policy_version="policy-1.4",
+            max_checks=max_checks, deadline=NOW + timedelta(seconds=deadline_s), policy_version="policy-1.5",
             allowed_actions=allowed or [a.value for a in c.ActionType]))

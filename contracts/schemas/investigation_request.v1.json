@@ -8,7 +8,13 @@
         "quarantine_channel",
         "request_inspection",
         "recalibrate_meter",
-        "isolate_load"
+        "isolate_load",
+        "dispatch_crew",
+        "notify_customers",
+        "billing_review",
+        "security_check",
+        "relief_plan",
+        "remote_meter_restart"
       ],
       "title": "ActionType",
       "type": "string"
@@ -813,5 +819,5 @@
   "title": "InvestigationRequest",
   "type": "object",
   "$id": "https://energymind.tn/schemas/v1/investigation_request.json",
-  "x-contract-version": "2.5.0"
+  "x-contract-version": "2.7.0"
 }

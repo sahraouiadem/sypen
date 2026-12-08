@@ -1,4 +1,4 @@
-version: "policy-1.4"
+version: "policy-1.5"
 # policy-1.0 from the Phase 1 repository + per-action evaluation inputs (docs/IMPLEMENTATION_PLAN.md, Task 8).
 # Provisional values, to be confirmed by governance (plan Q4): max_evidence_age_s.
 thresholds:
@@ -41,3 +41,16 @@ actions:
   request_inspection: {authority: human, mutates_asset: false, min_conf: 0.0,  expiry_min: 1440}
   recalibrate_meter:  {authority: human, mutates_asset: true,  min_conf: 0.0,  expiry_min: 480}
   isolate_load:       {authority: human, mutates_asset: true,  min_conf: 0.0,  expiry_min: 120}
+  # policy-1.5 (2026-12-08, value-oriented actions): field actions, all `human`: a person approves each one and the
+  # approval opens a work order (docs/report/actions-and-value.md). They keep the invariant "only reversible actions are
+  # automatic": none is automatic, none changes data, and only the meter restart changes an asset (mutates_asset), so it
+  # is refused while several causes are open (contract) and runs in the sandbox like recalibrate_meter. Expiry (minutes):
+  # an outage or an overload is decided in the same shift (crew 240 = 4 h; customer notice and relief plan 120 =
+  # 2 h, they lose their point once the event is over); a meter restart is a routine remote command (480 = 8 h); a
+  # security check may wait a day (1440); a billing review is an office task that may wait a week (10080). Provisional, to be confirmed by governance.
+  dispatch_crew:        {authority: human, mutates_asset: false, min_conf: 0.0,  expiry_min: 240}
+  notify_customers:     {authority: human, mutates_asset: false, min_conf: 0.0,  expiry_min: 120}
+  billing_review:       {authority: human, mutates_asset: false, min_conf: 0.0,  expiry_min: 10080}
+  security_check:       {authority: human, mutates_asset: false, min_conf: 0.0,  expiry_min: 1440}
+  relief_plan:          {authority: human, mutates_asset: false, min_conf: 0.0,  expiry_min: 120}
+  remote_meter_restart: {authority: human, mutates_asset: true,  min_conf: 0.0,  expiry_min: 480}

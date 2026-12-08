@@ -49,6 +49,7 @@ from ..llm.planner import choose_check
 from ..case.planner import could_rule_out, candidate_checks, plan_next
 from ..coordination.policy import validate_approval
 from ..case.catalog import REASONING
+from ..case.field_actions import ACTIONS
 from ..infra.events import envelope
 from ..case.proposal_builder import NoSafeAction, build_proposal, fallback_proposal
 from ..infra.runtime_config import RuntimeConfig, default_config
@@ -245,7 +246,8 @@ class Engine(IntakeSteps, AgenticSteps, InvestigationSteps, ProposalSteps, Execu
                 "incident_id": req.incident.incident_id, "incident_version": req.incident.incident_version,
                 "deadline": req.constraints.deadline.isoformat(),
                 "policy_version": self.policy["version"], "workflow_version": self.cfg.identity.workflow_version,
-                "config_version": self.cfg.version, "reasoning_version": REASONING.version}
+                "config_version": self.cfg.version, "reasoning_version": REASONING.version,
+                "actions_version": ACTIONS.version}
 
     def _req(self, state: dict) -> c.InvestigationRequest:
         """The request as every step reads it. A verdict that names NO channel (the ML owner's detector leaves them
@@ -338,7 +340,9 @@ class Engine(IntakeSteps, AgenticSteps, InvestigationSteps, ProposalSteps, Execu
             belief_prior=state.get("belief_prior"),
             simulations=[c.SimulationResult.model_validate(x) for x in state.get("simulations", [])],
             law_results=[c.LawResult.model_validate(x) for x in (state.get("law_report") or {}).get("results", [])],
-            law_evidence_id=(state.get("law_report") or {}).get("evidence_id"))
+            law_evidence_id=(state.get("law_report") or {}).get("evidence_id"),
+            evidence_notes={eid: {"kind": r.get("kind"), "produced_by": r.get("produced_by"),
+                                  "summary": r.get("summary") or {}} for eid, r in (state.get("evidence") or {}).items()})
 
     def _add_evidence(self, state: dict, rec: c.EvidenceRecord) -> None:
         state["evidence"][rec.evidence_id] = rec.model_dump(mode="json")
@@ -390,7 +394,7 @@ class Engine(IntakeSteps, AgenticSteps, InvestigationSteps, ProposalSteps, Execu
     def _pinned_changes(self, state: dict) -> list[str]:
         """Pinned versions that differ now from when the investigation started (old checkpoints lack the newer ones)."""
         now = {"policy": self.policy["version"], "workflow": self.cfg.identity.workflow_version,
-               "config": self.cfg.version, "reasoning": REASONING.version}
+               "config": self.cfg.version, "reasoning": REASONING.version, "actions": ACTIONS.version}
         return [k for k, v in now.items() if state.get(f"{k}_version", v) != v]
 
     # ---- optional LLM (never authoritative: it picks among candidates and words text that is then verified) ----

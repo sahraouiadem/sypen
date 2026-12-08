@@ -182,4 +182,6 @@ def test_policy_actions_match_policy_yaml():
     # configs/policy.yaml at repo commit used for v1
     assert {a.value for a in c.ActionType} == {
         "flag_sample", "advisory_estimate", "quarantine_channel",
-        "request_inspection", "recalibrate_meter", "isolate_load"}
+        "request_inspection", "recalibrate_meter", "isolate_load",
+        # 2.7.0: the field actions (policy-1.5)
+        "dispatch_crew", "notify_customers", "billing_review", "security_check", "relief_plan", "remote_meter_restart"}

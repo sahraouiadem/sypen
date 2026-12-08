@@ -14,7 +14,7 @@ from typing import Annotated
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
-CONTRACT_VERSION = "2.6.0"
+CONTRACT_VERSION = "2.7.0"
 
 
 class ContractModel(BaseModel):
@@ -58,10 +58,23 @@ class ActionType(str, Enum):
     REQUEST_INSPECTION = "request_inspection"
     RECALIBRATE_METER = "recalibrate_meter"
     ISOLATE_LOAD = "isolate_load"
+    # 2.7.0: field-useful actions (all human authority); approving one opens a work order
+    DISPATCH_CREW = "dispatch_crew"
+    NOTIFY_CUSTOMERS = "notify_customers"
+    BILLING_REVIEW = "billing_review"
+    SECURITY_CHECK = "security_check"
+    RELIEF_PLAN = "relief_plan"
+    REMOTE_METER_RESTART = "remote_meter_restart"
 
 
 #: Actions that change a physical asset: always human, never proposed without evidence.
-MUTATING_ACTIONS = frozenset({ActionType.RECALIBRATE_METER.value, ActionType.ISOLATE_LOAD.value})
+MUTATING_ACTIONS = frozenset({ActionType.RECALIBRATE_METER.value, ActionType.ISOLATE_LOAD.value,
+                              ActionType.REMOTE_METER_RESTART.value})
+
+#: 2.7.0: actions whose effect is a person doing something (a work order); the agent itself changes nothing.
+FIELD_ACTIONS = frozenset({ActionType.DISPATCH_CREW.value, ActionType.NOTIFY_CUSTOMERS.value,
+                           ActionType.BILLING_REVIEW.value, ActionType.SECURITY_CHECK.value,
+                           ActionType.RELIEF_PLAN.value, ActionType.REMOTE_METER_RESTART.value})
 
 #: Actions that "repair" or replace reported data. Repairing a real grid event hides it (report 1.2),
 #: so these may never be proposed while a grid-family hypothesis is still open.

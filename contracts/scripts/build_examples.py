@@ -330,4 +330,13 @@ dump("29_law_report", cc.LawReport(
             normalized_residual=26.1, unit="V", note="drop from J1 to H12: expected 0.42 V, measured 6.8 V")),
         cc.LawResult(law_id="L10_pv_bounds", status="not_applicable", missing=["asset.pv_kwp", "meter channel pv"],
                      check=cc.PhysicsCheckV1(check_id="L10_pv_bounds", supported=False, note="house without PV"))]))
+# ---- contract 2.7.0 (additive): the work order an approved field action opens ----
+dump("73_work_order", cc.WorkOrder(
+    work_order_id="WO-3f9a1c2b7d10", investigation_id="INV-I17-3", incident_id="I17", incident_version=3,
+    action="dispatch_crew", action_hash=sha256_of({"action": "dispatch_crew", "incident": "I17"}),
+    approval_id="A-9c1e5d2f40aa", approver_id="op-1", node_id="H12", who="Field crew",
+    what="Go to H12, find and repair the fault that the evidence points to, and restore supply.", where="H12",
+    due=NOW + timedelta(hours=4), checklist=["Confirm the situation on site", "Locate the fault", "Restore supply"],
+    status="open", created_at=NOW, updated_at=NOW))
+dump("74_work_order_status", cc.WorkOrderStatusIn(status="done", note="cable joint replaced, supply restored"))
 print("examples written to", OUT)

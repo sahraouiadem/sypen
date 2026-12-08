@@ -3,7 +3,9 @@
 Data actions take real, reversible effect in the quality ledger (report Table 15): a flag keeps the raw value; a
 quarantine excludes the channel until expiry or revert; an advisory estimate is computed by the feeder service and
 written on `estimate:<channel>`, never over the raw value. An inspection opens a ticket. Actions that would change an
-asset (recalibrate, isolate) stay in the sandbox with a rollback description: no physical effect (report Table 2).
+asset (recalibrate, isolate, remote meter restart) stay in the sandbox with a rollback description: no physical effect
+(report Table 2). The field actions (dispatch a crew, notify customers, billing review, security check, relief plan)
+change nothing here either: approving one opens a WORK ORDER for the person who does it (coordination/workorders.py).
 Idempotent by key; it re-checks the incident version and the action expiry at the moment of execution.
 """
 from __future__ import annotations
@@ -15,19 +17,23 @@ import energymind_contracts as c
 from ..infra.clock import Clock
 from ..infra.events import envelope
 from .quality_ledger import QualityLedger
+from .workorders import open_for
+from ..case.field_actions import ACTIONS
 from ..infra.store import Store
 
 ROLLBACK = {
     "recalibrate_meter": "restore the previous calibration constants recorded before the change",
     "isolate_load": "reconnect the load after a fresh precondition check",
+    "remote_meter_restart": "the meter keeps its previous configuration; if it stays silent, escalate to a site visit",
 }
 
 
 class SandboxExecutor:
-    def __init__(self, store: Store, clock: Clock, *, estimates=None, scope=None):
+    def __init__(self, store: Store, clock: Clock, *, estimates=None, scope=None, approvals=None):
         self.store, self.clock = store, clock
         self.ledger = QualityLedger(store)
         self.estimates, self.scope = estimates, scope    # feeder EstimatePort; scope issuer for its token
+        self.approvals = approvals                        # who approved (the work order carries the approver's id)
         self.effects: list[str] = []      # keys applied by THIS process (tests); the ledger is the durable record
 
     def _state(self, key: str, row: dict) -> c.ExecutionState:
@@ -58,7 +64,7 @@ class SandboxExecutor:
             elif now > action.expires_at:
                 state, detail = "rejected_expired", "action expired"
             else:
-                state, detail = self._apply(action, incident_id, req, now)
+                state, detail = self._apply(action, incident_id, req, now, proposal)
         result = c.ExecutionState(execution_id=req.execution_id, action_hash=req.action_hash, state=state,
                                   detail=detail, finished_at=now)
         event = envelope("execution.completed.v1", result, entity_id=req.idempotency_key,
@@ -70,21 +76,44 @@ class SandboxExecutor:
             self.effects.append(req.idempotency_key)
         return self.status(req.idempotency_key)
 
-    def _apply(self, action: c.ProposedAction, incident_id: str, req: c.ExecutionRequest, now) -> tuple[str, str]:
+    def _approver(self, approval_id: str | None) -> str:
+        """The approver as the approval service recorded it ('unknown' when it cannot be read: never taken from a body)."""
+        if not approval_id or self.approvals is None:
+            return "unknown"
+        try:
+            return str(self.approvals.get_approval(approval_id).operator_id)
+        except Exception:  # noqa: BLE001 - the work order still opens; the approval id lets anyone look the approver up
+            return "unknown"
+
+    def _work_order(self, action: c.ProposedAction, incident_id: str, req: c.ExecutionRequest, now,
+                    proposal: c.Proposal) -> dict | None:
+        if action.action not in ACTIONS.entries or ACTIONS.entries[action.action].work_order is None:
+            return None
+        return open_for(self.store, ACTIONS, proposal, action, incident_id=incident_id,
+                        version=req.expected_incident_version, idempotency_key=req.idempotency_key,
+                        approval_id=req.approval_id, approver_id=self._approver(req.approval_id), now=now)
+
+    def _apply(self, action: c.ProposedAction, incident_id: str, req: c.ExecutionRequest, now,
+               proposal: c.Proposal) -> tuple[str, str]:
         node, chans = action.scope.node_id, list(action.scope.channels)
         w0, w1 = action.params.get("window_start"), action.params.get("window_end")
         common = dict(action_hash=action.action_hash, action=action.action, node_id=node, channels=chans,
                       window_start=w0, window_end=w1, expires_at=action.expires_at, now=now)
         eid = "Q-" + c.sha256_of(req.idempotency_key)[7:19]
+        wo = self._work_order(action, incident_id, req, now, proposal)
         if action.action in c.MUTATING_ACTIONS:
             self.ledger.record(eid, detail={"sandbox": True, "rollback": ROLLBACK.get(action.action, "")}, **common)
-            return "succeeded", f"sandbox: no physical effect (record {eid}; rollback: {ROLLBACK.get(action.action, '')})"
+            return "succeeded", (f"sandbox: no physical effect (record {eid}; rollback: {ROLLBACK.get(action.action, '')})"
+                                 + (f"; work order {wo['work_order_id']} opened" if wo else ""))
+        if action.action in c.FIELD_ACTIONS:       # a person does it: the work order is the effect, nothing else changes
+            return "succeeded", f"work order {wo['work_order_id']} opened for {node} ({action.action}); no data or asset changed"
         if action.action == "request_inspection":
             ticket = "INSP-" + c.sha256_of(req.idempotency_key)[7:19]
             reason = str(action.params.get("reason_code") or "unspecified")
             self.store.inspection_open(ticket, incident_id, req.expected_incident_version, action.action_hash,
                                        node, reason, now.isoformat())
-            return "succeeded", f"inspection ticket {ticket} opened for {node} ({reason})"
+            return "succeeded", (f"inspection ticket {ticket} opened for {node} ({reason})"
+                                 + (f"; work order {wo['work_order_id']} opened" if wo else ""))
         if action.action == "advisory_estimate":
             if self.estimates is None or not w0 or not w1:
                 return "failed", "estimate service not configured or window unknown: nothing written"

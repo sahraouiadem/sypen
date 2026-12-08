@@ -47,10 +47,164 @@
         "quarantine_channel",
         "request_inspection",
         "recalibrate_meter",
-        "isolate_load"
+        "isolate_load",
+        "dispatch_crew",
+        "notify_customers",
+        "billing_review",
+        "security_check",
+        "relief_plan",
+        "remote_meter_restart"
       ],
       "title": "ActionType",
       "type": "string"
+    },
+    "ActionValue": {
+      "additionalProperties": false,
+      "properties": {
+        "value_model": {
+          "description": "name in configs/actions.yaml",
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Value Model",
+          "type": "string"
+        },
+        "computable": {
+          "title": "Computable",
+          "type": "boolean"
+        },
+        "unit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "customer_minutes | kWh | TND | truck_rolls_avoided | peak_loading_pct",
+          "title": "Unit"
+        },
+        "amount": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Amount"
+        },
+        "tnd_equivalent": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "ranking aid only; rests on `assumptions`",
+          "title": "Tnd Equivalent"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "maxLength": 80,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "e.g. 'avoided cost (assumption)'",
+          "title": "Label"
+        },
+        "figures": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "description": "named intermediate numbers (customers, kWh...)",
+          "title": "Figures",
+          "type": "object"
+        },
+        "drivers": {
+          "items": {
+            "$ref": "#/$defs/ValueDriver"
+          },
+          "title": "Drivers",
+          "type": "array"
+        },
+        "evidence_ids": {
+          "description": "the evidence the figure rests on",
+          "items": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_.:\\-]+$",
+            "type": "string"
+          },
+          "title": "Evidence Ids",
+          "type": "array"
+        },
+        "assumptions": {
+          "description": "keys of configs/value.yaml the figure used",
+          "items": {
+            "type": "string"
+          },
+          "title": "Assumptions",
+          "type": "array"
+        },
+        "notes": {
+          "description": "what is deliberately NOT claimed",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 8,
+          "title": "Notes",
+          "type": "array"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "maxLength": 300,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "why it cannot be computed (or was dropped)",
+          "title": "Reason"
+        },
+        "text": {
+          "default": "",
+          "description": "the value in words; its numbers are claim-checked",
+          "maxLength": 600,
+          "title": "Text",
+          "type": "string"
+        },
+        "claim_check": {
+          "default": "not_run",
+          "enum": [
+            "passed",
+            "failed",
+            "not_run"
+          ],
+          "title": "Claim Check",
+          "type": "string"
+        }
+      },
+      "required": [
+        "value_model",
+        "computable"
+      ],
+      "title": "ActionValue",
+      "type": "object"
     },
     "CheckSummary": {
       "additionalProperties": false,
@@ -212,7 +366,8 @@
         "tool_failure",
         "llm_failure",
         "novel_regime",
-        "repeated_low_confidence"
+        "repeated_low_confidence",
+        "model_disagrees"
       ],
       "title": "EscalationReason",
       "type": "string"
@@ -437,6 +592,159 @@
       "title": "ProposedAction",
       "type": "object"
     },
+    "RankedAction": {
+      "additionalProperties": false,
+      "properties": {
+        "rank": {
+          "maximum": 4,
+          "minimum": 1,
+          "title": "Rank",
+          "type": "integer"
+        },
+        "action": {
+          "$ref": "#/$defs/ActionType"
+        },
+        "action_hash": {
+          "description": "hash of the matching entry of proposed_actions",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "title": "Action Hash",
+          "type": "string"
+        },
+        "authority": {
+          "enum": [
+            "auto",
+            "human"
+          ],
+          "title": "Authority",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "why": {
+          "description": "the reason, with the evidence ids it rests on",
+          "maxLength": 500,
+          "minLength": 1,
+          "title": "Why",
+          "type": "string"
+        },
+        "evidence_ids": {
+          "items": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_.:\\-]+$",
+            "type": "string"
+          },
+          "title": "Evidence Ids",
+          "type": "array"
+        },
+        "confidence": {
+          "anyOf": [
+            {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "the case's own weighed probability of the causes this action answers; None = not weighed. Never the detector's confidence relabelled.",
+          "title": "Confidence"
+        },
+        "confidence_basis": {
+          "anyOf": [
+            {
+              "maxLength": 80,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Confidence Basis"
+        },
+        "value": {
+          "$ref": "#/$defs/ActionValue"
+        },
+        "work_order": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkOrderDraft"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "rank",
+        "action",
+        "action_hash",
+        "authority",
+        "title",
+        "why",
+        "value"
+      ],
+      "title": "RankedAction",
+      "type": "object"
+    },
+    "ValueDriver": {
+      "additionalProperties": false,
+      "description": "One number a value rests on: where it came from.",
+      "properties": {
+        "name": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "number"
+        },
+        "evidence_id": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_.:\\-]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "the evidence record that holds the number",
+          "title": "Evidence Id"
+        },
+        "source": {
+          "description": "evidence: read from a check/law/footprint record; window: counted from the case's own time window; config: a parameter of configs/value.yaml (also listed in `assumptions`)",
+          "enum": [
+            "evidence",
+            "window",
+            "config"
+          ],
+          "title": "Source",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "value",
+        "source"
+      ],
+      "title": "ValueDriver",
+      "type": "object"
+    },
     "VerdictLabel": {
       "description": "Output of the detector. `unresolved` is a routing outcome, not a model class.",
       "enum": [
@@ -447,6 +755,54 @@
       ],
       "title": "VerdictLabel",
       "type": "string"
+    },
+    "WorkOrderDraft": {
+      "additionalProperties": false,
+      "description": "What a person is asked to do, written before anyone approves it; the approval turns it into a work order.",
+      "properties": {
+        "who": {
+          "description": "the role that carries it out",
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Who",
+          "type": "string"
+        },
+        "what": {
+          "maxLength": 300,
+          "minLength": 1,
+          "title": "What",
+          "type": "string"
+        },
+        "where": {
+          "description": "the node (house, meter or section) the work is about",
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_.:\\-]+$",
+          "title": "Where",
+          "type": "string"
+        },
+        "due": {
+          "format": "date-time",
+          "title": "Due",
+          "type": "string"
+        },
+        "checklist": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 12,
+          "title": "Checklist",
+          "type": "array"
+        }
+      },
+      "required": [
+        "who",
+        "what",
+        "where",
+        "due"
+      ],
+      "title": "WorkOrderDraft",
+      "type": "object"
     }
   },
   "additionalProperties": false,
@@ -615,6 +971,41 @@
     "escalation_reason": {
       "$ref": "#/$defs/EscalationReason"
     },
+    "weighed": {
+      "anyOf": [
+        {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "2.6.0: {cause, p, close_min} when the case closed on the weighed evidence (estimates from measured checks)",
+      "title": "Weighed"
+    },
+    "ranked_actions": {
+      "description": "2.7.0: up to four of the proposed actions, ranked by the value computed from evidence, then by reversibility; each with its work-order draft. Order only: authority stays with the policy.",
+      "items": {
+        "$ref": "#/$defs/RankedAction"
+      },
+      "maxItems": 4,
+      "title": "Ranked Actions",
+      "type": "array"
+    },
+    "case_value": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ActionValue"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "2.7.0: what the case delivers even when no action is asked, e.g. an avoided dispatch"
+    },
     "explanation": {
       "$ref": "#/$defs/Explanation"
     },
@@ -663,5 +1054,5 @@
   "title": "Proposal",
   "type": "object",
   "$id": "https://energymind.tn/schemas/v1/proposal.json",
-  "x-contract-version": "2.5.0"
+  "x-contract-version": "2.7.0"
 }

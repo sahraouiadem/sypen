@@ -99,6 +99,9 @@
   ],
   "recommended_check": "on_site_terminal_voltage",
   "escalation_reason": "ambiguous_hypotheses",
+  "weighed": null,
+  "ranked_actions": [],
+  "case_value": null,
   "explanation": {
     "text": "La tension de H12 est basse alors que les voisins (229,4 V) et le compteur amont sont normaux : un creux réseau est exclu. Un biais du capteur et un défaut de branchement restent possibles ; une mesure aux bornes est nécessaire. Recalibrage non proposé.",
     "language": "fr",

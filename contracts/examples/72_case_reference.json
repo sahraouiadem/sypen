@@ -8,5 +8,6 @@
   "reviewer_id": "rev-02",
   "reason": "",
   "source_hash": "sha256:dfb3377a1b453d6fc88ea5c86e66469ffb5c513897306de92f826928eb4451aa",
-  "valid_until": "2026-08-13T17:15:30Z"
+  "valid_until": "2026-08-13T17:15:30Z",
+  "origin": "reviewed"
 }

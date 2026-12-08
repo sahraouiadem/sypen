@@ -106,3 +106,51 @@ def check_draft(text: str, claims, *, allowed_numbers, evidence_ids: set[str], e
     failures += [f"{term} is still open or unevaluated but the text does not say so"
                  for term in missing_mentions(text, must_mention)]
     return failures
+
+
+# an evidence id as the system mints them: E94, E-FP-INC-FDR-1-0004-v1, E-1a2b3c4d5e ...
+_EVIDENCE_REF = re.compile(r"\bE[\w.:\-]*\d[\w.:\-]*")
+
+
+def _strip_ids(text: str, ids: Iterable[str]) -> str:
+    """The text with every known evidence id replaced by a blank, so the digits inside an identifier are never read as a
+    quantity (longest first: one id may contain another)."""
+    for i in sorted({x for x in ids if x}, key=len, reverse=True):
+        text = text.replace(i, " ")
+    return text
+
+
+def check_value(value: c.ActionValue, text: str, *, known_ids: set[str], evidence_numbers: dict[str, list[float]],
+                window: dict[str, float], params: dict[str, tuple[float, bool]], rel_tol: float | None = None) -> list[str]:
+    """Every number and identifier of a value's wording must come from the evidence (claim check for values).
+
+    - each evidence id the value cites (list and drivers) is a record of the case;
+    - a driver read from evidence must be a number that record holds; one counted from the window must equal the
+      window's own count; one from configs must equal the parameter and, when it is an assumption, be declared;
+    - every number in the text is the amount, the dinar equivalent, a named figure or a driver; every evidence
+      reference in the text is a record of the case.
+    """
+    tol = _tol(rel_tol)
+    failures: list[str] = []
+    for eid in [*value.evidence_ids, *(d.evidence_id for d in value.drivers if d.evidence_id)]:
+        if eid not in known_ids:
+            failures.append(f"value cites unknown evidence {eid}")
+    for d in value.drivers:
+        if d.source == "evidence":
+            if d.evidence_id is None or not any(_close(d.value, v, tol) for v in evidence_numbers.get(d.evidence_id, [])):
+                failures.append(f"driver {d.name}={d.value:g} is not in evidence {d.evidence_id}")
+        elif d.source == "window":
+            if d.name not in window or not _close(d.value, window[d.name], tol):
+                failures.append(f"driver {d.name}={d.value:g} does not match the case's own window")
+        elif d.source == "config":
+            if d.name not in params or not _close(d.value, params[d.name][0], tol):
+                failures.append(f"driver {d.name}={d.value:g} is not the configured value")
+            elif params[d.name][1] and d.name not in value.assumptions:
+                failures.append(f"parameter {d.name} is an assumption but is not listed among the assumptions")
+    allowed = [x for x in (value.amount, value.tnd_equivalent) if x is not None]
+    allowed += list(value.figures.values()) + [d.value for d in value.drivers]
+    body = _strip_ids(text, known_ids)
+    failures += check_text(body, allowed, rel_tol=tol)
+    failures += [f"identifier {ref} is not evidence of this case" for ref in sorted(set(_EVIDENCE_REF.findall(body)))
+                 if ref not in known_ids]
+    return failures

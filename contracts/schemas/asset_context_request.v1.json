@@ -35,5 +35,5 @@
   "title": "AssetContextRequest",
   "type": "object",
   "$id": "https://energymind.tn/schemas/v1/asset_context_request.json",
-  "x-contract-version": "2.5.0"
+  "x-contract-version": "2.7.0"
 }

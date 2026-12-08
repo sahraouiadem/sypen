@@ -7,6 +7,7 @@ fallback proposal rather than an exception.
 """
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
@@ -16,12 +17,14 @@ import energymind_contracts as c
 from energymind_contracts import HYPOTHESIS_FAMILY, families_of
 
 from .catalog import REASONING
+from . import field_actions as FA
 from .explain import render
 from .hypotheses import ensure_rival_families, from_strings, open_hypotheses
 from .inquiry import Inquiry, primary_of, window_ref
 from .locales import load_locale
 from ..infra.runtime_config import RuntimeConfig, default_config
 
+log = logging.getLogger("energymind.proposal")
 SAFE_FALLBACK = ("flag_sample", "request_inspection")   # the two always-safe actions (report Table 15)
 DATA_ACTIONS = {"flag_sample", "quarantine_channel", "advisory_estimate"}
 
@@ -198,6 +201,26 @@ def _unique(xs) -> list[str]:
     return list(dict.fromkeys(xs))
 
 
+def _field_picks(inq: Inquiry, policy: dict, allowed: list[str], cfg: RuntimeConfig) -> list[FA.Pick]:
+    """The field actions the evidence supports. A defect in this layer never stops an investigation: the proposal is
+    then built without field actions, and the defect is logged."""
+    try:
+        return [p for p in FA.select(FA.ACTIONS, FA.facts_of(inq, cfg.investigation.data_step_minutes), inq.hyps)
+                if p.action in allowed and p.action in policy["actions"]]
+    except Exception:  # noqa: BLE001
+        log.exception("field action selection failed: proposing without field actions")
+        return []
+
+
+def _ranking(actions, picks, inq: Inquiry, policy: dict, now: datetime, language: str, cfg: RuntimeConfig) -> FA.Ranking:
+    try:
+        return FA.rank(FA.ACTIONS, actions, picks, inq, policy, now=now, language=language,
+                       step_minutes=cfg.investigation.data_step_minutes, rel_tol=cfg.claims.rel_tol)
+    except Exception:  # noqa: BLE001 - the values are an addition to the proposal, never a reason to lose it
+        log.exception("ranking the actions failed: proposing without values")
+        return FA.Ranking()
+
+
 def build_proposal(inq: Inquiry, policy: dict, now: datetime, *, trace_id: str, proposal_id: str,
                    language: str = "fr", explanation: c.Explanation | None = None,
                    config: RuntimeConfig | None = None) -> c.Proposal:
@@ -211,7 +234,15 @@ def build_proposal(inq: Inquiry, policy: dict, now: datetime, *, trace_id: str, 
             missing=inq.missing, language=language, lead_basis=inq.lead_basis, model_disagrees=inq.model_disagrees,
             model_confirmed=inq.model_confirmed, belief=inq.belief, supported_answers=inq.supported_answers,
             belief_prior=inq.belief_prior)
+        allowed = [str(a) for a in req.constraints.allowed_actions]
+        rationale = load_locale(language)["rationale"]
+        # the field actions the evidence supports (configs/actions.yaml): picked from evidence, never from text
+        picks = _field_picks(inq, policy, allowed, cfg)
+        plan.actions = [*plan.actions, *(ActionSpec(p.action, [], {"cause": p.cause}, rationale[p.action])
+                                         for p in picks)]
         refs = [e for h in inq.hyps for e in (*h.supporting_evidence_ids, *h.contradicting_evidence_ids)]
+        actions = _make_actions(inq, plan.actions, policy, now, plan.escalation_reason, allowed, language)
+        ranking = _ranking(actions, picks, inq, policy, now, language, cfg)
         proposal = c.Proposal(
             proposal_id=proposal_id, incident_id=inc.incident_id, incident_version=inc.incident_version,
             evidence_version=inc.evidence_version, verdict_label=v.label,
@@ -222,8 +253,7 @@ def build_proposal(inq: Inquiry, policy: dict, now: datetime, *, trace_id: str, 
             affected_assets=[f"{v.node_id}/meter/{ch}" for ch in v.channels] or [f"{v.node_id}/meter"],
             evidence_ids=_unique([*inq.evidence_ids, *refs]), contradiction_ids=inq.contradiction_ids,
             missing=_unique([*inq.missing, *inq.data_gaps]),
-            proposed_actions=_make_actions(inq, plan.actions, policy, now, plan.escalation_reason,
-                                           [str(a) for a in req.constraints.allowed_actions], language),
+            proposed_actions=actions, ranked_actions=ranking.ranked, case_value=ranking.case_value,
             recommended_check=plan.recommended_check, escalation_reason=plan.escalation_reason, weighed=plan.weighed,
             explanation=explanation or render(inq, language, rel_tol=cfg.claims.rel_tol), status=plan.status,
             agent_version=cfg.identity.agent_version, workflow_version=cfg.identity.workflow_version,

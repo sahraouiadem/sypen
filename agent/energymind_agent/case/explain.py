@@ -54,12 +54,14 @@ def render(inq: Inquiry, language: str = "fr", *, rel_tol: float | None = None) 
             continue
         ch = x.check
         unit = f" {ch.unit}" if ch.unit and ch.unit != "1" else ""
+        g = lambda v: "-" if v is None else f"{v:g}"        # noqa: E731 - a law the physics could not size (nan on the wire)
         lines.append(t["law"].format(law=x.law_id, status=status_word.get(x.status, x.status),
-                                     eid=inq.law_evidence_id, obs=f"{ch.observed:g}", lo=f"{ch.expected_lo:g}",
-                                     hi=f"{ch.expected_hi:g}", unit=unit))
-        allowed += [ch.observed, ch.expected_lo, ch.expected_hi]
+                                     eid=inq.law_evidence_id, obs=g(ch.observed), lo=g(ch.expected_lo),
+                                     hi=g(ch.expected_hi), unit=unit))
+        allowed += [v for v in (ch.observed, ch.expected_lo, ch.expected_hi) if v is not None]
         claims.append(c.Claim(claim=f"{x.law_id}: {x.status}"[:300], evidence_id=inq.law_evidence_id,
-                              values=[c.CitedValue(name="observed", value=ch.observed, unit=ch.unit or "")]))
+                              values=[c.CitedValue(name="observed", value=ch.observed, unit=ch.unit or "")]
+                              if ch.observed is not None else []))
     na = [x.law_id for x in inq.law_results if x.status == "not_applicable"]
     if na:
         lines.append(t["law_na"].format(items=", ".join(na)))

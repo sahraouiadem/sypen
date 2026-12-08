@@ -7,8 +7,8 @@ import energymind_contracts as c
 T = datetime(2026, 11, 27, 12, tzinfo=timezone.utc)
 
 
-def test_the_version_is_2_6_0():
-    assert c.CONTRACT_VERSION == "2.6.0"
+def test_the_version_moved_on_in_2_7_0():
+    assert c.CONTRACT_VERSION == "2.7.0"  # 2.7.0: value-oriented actions (test_contracts_v27)
 
 
 def test_an_outcome_may_come_from_a_simulated_inspection_or_a_confirming_check():

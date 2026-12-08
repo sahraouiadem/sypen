@@ -151,7 +151,7 @@ def _url(settings, port: dict) -> str | None:
 
 
 def build_router(engine, store, audit, settings, require, ports, cfg_path: str | None = None,
-                 scope=None, bus=None, role_of=None, record_outcome=None) -> APIRouter:
+                 scope=None, bus=None, role_of=None, record_outcome=None, vault=None) -> APIRouter:
     pcfg = load_platform_config(cfg_path or settings.platform_config_path)
     live = pcfg["live"]
     r = APIRouter()
@@ -378,6 +378,114 @@ def build_router(engine, store, audit, settings, require, ports, cfg_path: str |
         else:
             why = "no inspection service configured (EM_INSPECTION_URL)"
         return {**scorecard(audit.read(), evaluation), "evaluation_why": why}
+
+    # ---------------- the actions: ranked, with their value, assumptions and evidence; the work orders; the pipeline ----
+    @r.get("/v1/platform/actions/{investigation_id}", dependencies=read)
+    def actions(investigation_id: str):
+        """What the agent proposes to DO, ranked by the value computed from its evidence (then reversibility), with the
+        numbers each value rests on, the assumptions it uses, the evidence it cites and the work order each approval
+        would open. Authority is not here: the policy and the approver decide."""
+        from ..case.field_actions import ACTIONS
+        res = engine.resource(investigation_id)
+        p = res.proposal
+        if p is None:
+            raise HTTPException(409, "the agent has not proposed yet")
+        st = engine.snapshot(investigation_id) or {}
+        evidence, resolved, executed = st.get("evidence") or {}, st.get("resolved") or {}, st.get("executed") or {}
+        pending = set(res.pending_approval_action_hashes)
+
+        def link(eid: str) -> dict:
+            rec = evidence.get(eid) or {}
+            return {"evidence_id": eid, "kind": rec.get("kind"), "produced_by": rec.get("produced_by"),
+                    "summary": rec.get("summary") or {}, "href": f"/v1/platform/incidents/{investigation_id}#evidence:{eid}"}
+
+        def row(r) -> dict:
+            h = r.action_hash
+            wo = store.workorder_by_action(h)
+            ids = list(dict.fromkeys([*r.evidence_ids, *r.value.evidence_ids,
+                                      *(d.evidence_id for d in r.value.drivers if d.evidence_id)]))
+            return {**r.model_dump(mode="json"),
+                    "state": "awaiting_approval" if h in pending else resolved.get(h) or
+                    ("executed" if h in executed else (st.get("decisions") or {}).get(h, {}).get("outcome", "proposed")),
+                    "policy_outcome": (st.get("decisions") or {}).get(h, {}).get("outcome"),
+                    "evidence": [link(e) for e in ids],
+                    "work_order_id": wo["work_order_id"] if wo else None,
+                    "work_order_status": wo["status"] if wo else None}
+
+        ranked = [row(r) for r in p.ranked_actions]
+        used = {k for r in p.ranked_actions for k in r.value.assumptions}
+        if p.case_value is not None:
+            used |= set(p.case_value.assumptions)
+        params = ACTIONS.value.params
+        return {"investigation_id": investigation_id, "incident_id": p.incident_id, "version": p.incident_version,
+                "language": p.explanation.language, "policy_version": engine.policy["version"],
+                "actions_version": ACTIONS.version, "ranked": ranked,
+                "case_value": ({**p.case_value.model_dump(mode="json"),
+                                "evidence": [link(e) for e in p.case_value.evidence_ids]} if p.case_value else None),
+                "assumptions": [{"key": k, "value": params[k].value, "unit": params[k].unit,
+                                 "assumption": params[k].assumption, "source": params[k].source}
+                                for k in sorted(used) if k in params],
+                "not_claimed": sorted({n for r in p.ranked_actions for n in r.value.notes}
+                                      | set(p.case_value.notes if p.case_value else [])),
+                "not_computable": [r["action"] for r in ranked if not r["value"]["computable"]]}
+
+    @r.get("/v1/platform/workorders", dependencies=read)
+    def workorders(status: str | None = None, incident_id: str | None = None):
+        from ..coordination import workorders as WO
+        if status is not None and status not in WO.STATUSES:
+            raise HTTPException(422, f"status is one of {', '.join(WO.STATUSES)}")
+        rows = store.workorders(status, incident_id)
+        return {"work_orders": [WO.as_contract(w).model_dump(mode="json") for w in rows],
+                "counts": {s: sum(1 for w in store.workorders() if w["status"] == s) for s in WO.STATUSES}}
+
+    @r.get("/v1/platform/pipeline", dependencies=read)
+    def pipeline():
+        """The platform in one line of counts: the stream, the detector's alarms, the investigations, the decisions and
+        what is shared. From the stores and the audit; a figure a service would have to give, and that is not configured,
+        is null with the reason."""
+        from .scorecard import decisions_of
+        counts = store.count_by_status()
+        finished = ("closed", "failed", "superseded", "rejected_input")
+        awaiting = 0
+        for thread, _, _ in store.list_investigations(["awaiting_approval"]):
+            try:
+                awaiting += len(engine.resource(thread).pending_approval_action_hashes)
+            except Exception:  # noqa: BLE001 - one unreadable case never hides the others
+                continue
+        decided = decisions_of(audit.read())
+        incidents_ = store.incidents_all()
+        alarms = sum(sum(int(e.get("windows") or 0) for e in (i.get("episodes") or {}).values()) or len(i.get("verdicts") or [])
+                     for i in incidents_)
+        houses, scored, why = None, None, None
+        try:
+            if settings.replay_url and settings.replay_admin_key is not None:
+                scored = _replay("GET", "/v1/replay").get("events_done")
+            else:
+                why = "no replay service configured (EM_REPLAY_URL): the agent does not see the steps that raised no alarm"
+        except HTTPException as exc:
+            why = str(exc.detail)[:160]
+        try:
+            f = feeder()
+            houses = len(f["houses"]) if f.get("source") == "node_context" else None
+        except Exception:  # noqa: BLE001
+            houses = None
+        share, share_why = {"candidates": None, "sealed": None, "retrieved": None}, None
+        if vault is None:
+            share_why = "no Noosphere vault configured (EM_NOOSPHERE_DSN)"
+        else:
+            try:
+                cards = vault.summary()["cards"]
+                share = {"candidates": len(cards), "sealed": sum(1 for x in cards if x.get("card_id")),
+                         "retrieved": sum(int(x.get("retrieved_count") or 0) for x in cards)}
+            except Exception as exc:  # noqa: BLE001
+                share_why = f"vault unavailable ({type(exc).__name__})"
+        return {"stream": {"scored_steps": scored, "houses": houses, "reason": why},
+                "detect": {"alarms": alarms},
+                "investigate": {"open": sum(v for k, v in counts.items() if k not in finished),
+                                "done": sum(counts.get(k, 0) for k in finished)},
+                "decide": {"awaiting": awaiting, "approved": len(decided["approved"]),
+                           "rejected": len(decided["rejected"]), "overridden": len(decided["overridden"])},
+                "share": {**share, "reason": share_why}}
 
     @r.get("/v1/platform/noosphere", dependencies=read)
     def noosphere():

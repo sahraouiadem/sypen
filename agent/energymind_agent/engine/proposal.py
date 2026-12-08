@@ -38,6 +38,7 @@ from ..case.planner import could_rule_out, candidate_checks, plan_next
 from ..coordination.policy import validate_approval
 from ..case.catalog import REASONING
 from ..infra.events import envelope
+from ..case.field_actions import narrow as narrow_actions
 from ..case.proposal_builder import NoSafeAction, build_proposal, fallback_proposal
 from ..infra.runtime_config import RuntimeConfig, default_config
 from ..coordination.scope import HmacScope
@@ -87,7 +88,7 @@ class ProposalSteps:
             repairs = [a for a in proposal.proposed_actions if a.action in c.DATA_REPAIR_ACTIONS]
             if want not in c.DATA_REPAIR_ACTIONS and repairs:
                 kept = [a for a in proposal.proposed_actions if a.action not in c.DATA_REPAIR_ACTIONS]
-                candidate = proposal.model_copy(update={"proposed_actions": kept})
+                candidate = narrow_actions(proposal, kept)
                 if kept and not c.proposal_violations(candidate, req):
                     out, outcome, why = candidate, "narrowed", "the agent is more cautious: data repairs dropped"
                 else:
@@ -165,7 +166,25 @@ class ProposalSteps:
                      "proposal_id": proposal.proposal_id, "status": proposal.status,
                      "escalation_reason": proposal.escalation_reason, "checks_used": state["checks_used"],
                      "actions": [a.action for a in proposal.proposed_actions]})
+        self._trace_values(proposal)
         state["step"] = "policy"
+
+    def _trace_values(self, proposal: c.Proposal) -> None:
+        """The value of each ranked action (and of the case) goes to the audit: the scorecard's value_delivered is computed
+        from these entries and the decisions, never from anything else. Numbers and ids only, no series."""
+        entries = [(r.action, r.action_hash, r.rank, r.authority, r.value) for r in proposal.ranked_actions]
+        if proposal.case_value is not None:
+            entries.append(("case", None, None, None, proposal.case_value))
+        for action, h, rank, authority, v in entries:
+            self._trace({"type": "value_computed", "incident_id": proposal.incident_id,
+                         "incident_version": proposal.incident_version, "action": action, "action_hash": h, "rank": rank,
+                         "authority": authority, "value_model": v.value_model, "computable": v.computable,
+                         "unit": v.unit, "amount": v.amount, "tnd_equivalent": v.tnd_equivalent,
+                         "assumptions": list(v.assumptions), "evidence_ids": list(v.evidence_ids),
+                         "claim_check": v.claim_check, "reason": None if v.computable else v.reason})
+            if v.claim_check == "failed":
+                self._trace({"type": "value_claim_check", "incident_id": proposal.incident_id, "action": action,
+                             "passed": False, "failures": [v.reason]})
 
     # ---- policy ----
     def _policy_request(self, state: dict, req: c.InvestigationRequest, proposal: c.Proposal, action: c.ProposedAction,

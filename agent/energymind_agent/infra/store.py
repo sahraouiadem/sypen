@@ -38,6 +38,12 @@ CREATE TABLE IF NOT EXISTS counters (name TEXT PRIMARY KEY, value INTEGER NOT NU
 CREATE TABLE IF NOT EXISTS inspections (
   ticket_id TEXT PRIMARY KEY, incident_id TEXT NOT NULL, incident_version INTEGER NOT NULL, action_hash TEXT NOT NULL,
   node_id TEXT NOT NULL, reason_code TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS work_orders (
+  work_order_id TEXT PRIMARY KEY, investigation_id TEXT, incident_id TEXT NOT NULL, incident_version INTEGER NOT NULL,
+  action TEXT NOT NULL, action_hash TEXT NOT NULL UNIQUE, approval_id TEXT, approver_id TEXT NOT NULL,
+  node_id TEXT NOT NULL, who TEXT NOT NULL, what TEXT NOT NULL, where_node TEXT NOT NULL, due TEXT NOT NULL,
+  checklist TEXT NOT NULL, status TEXT NOT NULL, outcome_note TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS quality_effects (
   effect_id TEXT PRIMARY KEY, action_hash TEXT NOT NULL, action TEXT NOT NULL, node_id TEXT NOT NULL,
   channels TEXT NOT NULL, window_start TEXT, window_end TEXT, status TEXT NOT NULL, expires_at TEXT NOT NULL,
@@ -359,3 +365,55 @@ class Store:
         rows = self._all("SELECT * FROM inspections" + (" WHERE status=?" if status else "") + " ORDER BY created_at",
                          (status,) if status else ())
         return [dict(zip(cols, r)) for r in rows]
+
+    # ---- work orders: what a person is asked to do once an action is approved (2.7.0). One per approved action. ----
+    _WO_COLS = ["work_order_id", "investigation_id", "incident_id", "incident_version", "action", "action_hash",
+                "approval_id", "approver_id", "node_id", "who", "what", "where_node", "due", "checklist", "status",
+                "outcome_note", "created_at", "updated_at"]
+
+    def _wo(self, row) -> dict | None:
+        if row is None:
+            return None
+        d = dict(zip(self._WO_COLS, row))
+        d["checklist"], d["where"] = json.loads(d["checklist"]), d.pop("where_node")
+        return d
+
+    def workorder_open(self, wo: dict) -> bool:
+        """Open the work order of an approved action. False if that action already has one (first writer wins)."""
+        with self._tx() as db:
+            cur = db.execute(f"INSERT OR IGNORE INTO work_orders ({', '.join(self._WO_COLS)}) VALUES "
+                             f"({', '.join('?' for _ in self._WO_COLS)})",
+                             (wo["work_order_id"], wo.get("investigation_id"), wo["incident_id"], wo["incident_version"],
+                              wo["action"], wo["action_hash"], wo.get("approval_id"), wo["approver_id"], wo["node_id"],
+                              wo["who"], wo["what"], wo["where"], wo["due"], json.dumps(wo["checklist"]), "open", "",
+                              wo["created_at"], wo["created_at"]))
+            return cur.rowcount == 1
+
+    def workorder_get(self, work_order_id: str) -> dict | None:
+        return self._wo(self._one(f"SELECT {', '.join(self._WO_COLS)} FROM work_orders WHERE work_order_id=?",
+                                  (work_order_id,)))
+
+    def workorder_by_action(self, action_hash: str) -> dict | None:
+        return self._wo(self._one(f"SELECT {', '.join(self._WO_COLS)} FROM work_orders WHERE action_hash=?",
+                                  (action_hash,)))
+
+    def workorders(self, status: str | None = None, incident_id: str | None = None) -> list[dict]:
+        where, args = [], []
+        for col, v in (("status", status), ("incident_id", incident_id)):
+            if v:
+                where.append(f"{col}=?")
+                args.append(v)
+        rows = self._all(f"SELECT {', '.join(self._WO_COLS)} FROM work_orders"
+                         + (f" WHERE {' AND '.join(where)}" if where else "") + " ORDER BY created_at, work_order_id", args)
+        return [self._wo(r) for r in rows]
+
+    def workorder_set_status(self, work_order_id: str, status: str, note: str, now_iso: str, *,
+                             allowed_from: Iterable[str]) -> bool:
+        """Move a work order to `status` if it is now in one of `allowed_from`. False: it is not (nothing changes)."""
+        allowed_from = list(allowed_from)
+        marks = ",".join("?" for _ in allowed_from)
+        with self._tx() as db:
+            cur = db.execute(f"UPDATE work_orders SET status=?, outcome_note=CASE WHEN ?='' THEN outcome_note ELSE ? END, "
+                             f"updated_at=? WHERE work_order_id=? AND status IN ({marks})",
+                             (status, note, note, now_iso, work_order_id, *allowed_from))
+            return cur.rowcount == 1

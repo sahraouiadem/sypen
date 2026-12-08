@@ -14,6 +14,7 @@ from .canonical import action_hash
 from .common import (DATA_REPAIR_ACTIONS, MUTATING_ACTIONS, ActionType, AwareDatetime, ConfidenceComponents,
                      ContractModel, HypothesisKind, HypothesisStatus, Identifier, Probability, Sha256,
                      VerdictLabel, families_of)
+from .value import ActionValue, RankedAction
 
 
 class ActionScope(ContractModel):
@@ -124,6 +125,12 @@ class Proposal(ContractModel):
     escalation_reason: EscalationReason
     weighed: dict | None = Field(default=None, description="2.6.0: {cause, p, close_min} when the case closed on the "
                                                            "weighed evidence (estimates from measured checks)")
+    ranked_actions: list[RankedAction] = Field(
+        default_factory=list, max_length=4,
+        description="2.7.0: up to four of the proposed actions, ranked by the value computed from evidence, then by "
+                    "reversibility; each with its work-order draft. Order only: authority stays with the policy.")
+    case_value: ActionValue | None = Field(
+        default=None, description="2.7.0: what the case delivers even when no action is asked, e.g. an avoided dispatch")
     explanation: Explanation
     status: ProposalStatus
     agent_version: str
@@ -156,6 +163,22 @@ class Proposal(ContractModel):
             if a.action_hash in seen:
                 raise ValueError("duplicate proposed action")
             seen.add(a.action_hash)
+        by_hash = {a.action_hash: a for a in self.proposed_actions}
+        for i, r in enumerate(self.ranked_actions, 1):
+            if r.rank != i:
+                raise ValueError("ranked_actions must be numbered 1, 2, 3 in order")
+            if r.action_hash not in by_hash or by_hash[r.action_hash].action != r.action:
+                raise ValueError(f"ranked action {r.action} is not one of the proposed actions")
+            for e in r.evidence_ids:
+                if e not in known:
+                    raise ValueError(f"ranked action {r.action} cites unknown evidence {e}")
+            for e in [*r.value.evidence_ids, *(d.evidence_id for d in r.value.drivers if d.evidence_id)]:
+                if e not in known:
+                    raise ValueError(f"value of {r.action} cites unknown evidence {e}")
+        if self.case_value is not None:
+            for e in [*self.case_value.evidence_ids, *(d.evidence_id for d in self.case_value.drivers if d.evidence_id)]:
+                if e not in known:
+                    raise ValueError(f"case value cites unknown evidence {e}")
         open_h = [h for h in self.hypotheses if h.status != HypothesisStatus.ELIMINATED.value]
         open_families = families_of(h.kind for h in open_h)
         actions = {a.action for a in self.proposed_actions}

@@ -74,7 +74,10 @@
       "enum": [
         "inspection",
         "operator",
-        "simulated_ground_truth"
+        "simulated_ground_truth",
+        "simulated_inspection",
+        "check_confirmed",
+        "weighed"
       ],
       "title": "Source",
       "type": "string"
@@ -98,5 +101,5 @@
   "title": "ReviewedOutcome",
   "type": "object",
   "$id": "https://energymind.tn/schemas/v1/reviewed_outcome.json",
-  "x-contract-version": "2.5.0"
+  "x-contract-version": "2.7.0"
 }

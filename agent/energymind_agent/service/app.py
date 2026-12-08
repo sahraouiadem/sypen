@@ -5,6 +5,8 @@ Roles (one API key each, compared in constant time):
   detector   POST /v1/attributions                a late SHAP/LIME artifact (shown, never evidence)
   approvals  POST /v1/investigations/{id}/resume  deliver an authenticated operator's decision
   ops        GET /v1/incidents/rejected, POST /v1/admin/maintenance
+  operator, client, ops, tech_manager, inspector   GET /v1/workorders, GET /v1/workorders/{id}
+  operator, client                                  POST /v1/workorders/{id}/status
   any        GET /v1/investigations/{id}
 Probes (/healthz, /readyz, /metrics) need no key. The service refuses to start without keys or a scope secret: it fails
 closed. Background duties (watchdog, expiry sweeper, recovery) run on an interval and on demand.
@@ -95,7 +97,7 @@ def create_app(settings: Settings, *, ports: Ports, clock=None, policy=None, llm
     audit = MeteredAudit(JsonlAudit(data / "audit.jsonl", clock), metrics, bus=bus)
     scope = HmacScope(settings.hmac_secret.get_secret_value().encode(), clock,
                       default_ttl_s=cfg.investigation.deadline_s + cfg.coordination.scope_ttl_extra_s)
-    executor = SandboxExecutor(store, clock, estimates=ports.estimates, scope=scope)
+    executor = SandboxExecutor(store, clock, estimates=ports.estimates, scope=scope, approvals=ports.approvals)
     ports = dataclasses.replace(ports, execution=ports.execution or executor)
     # secure Noosphere cards: with a vault (EM_NOOSPHERE_DSN, or one passed in), search_cases reads only sealed cards
     # that verify for this site; without one, card sharing is off and /v1/security/* says so
@@ -388,6 +390,7 @@ def create_app(settings: Settings, *, ports: Ports, clock=None, policy=None, llm
         audit.append({"type": "inspection_reported", "incident_id": ticket["incident_id"], "ticket_id": ticket_id,
                       "node_id": ticket["node_id"], "finding": finding, "detail": str(body.get("detail") or "")[:200],
                       "source": str(body.get("source") or ""), "simulated": True, "confirmed": confirmed})
+        closed = _close_work_order(ticket, finding, str(body.get("detail") or ""))
         card = None
         if finding and thread and st.get("proposal"):
             prop = c.Proposal.model_validate(st["proposal"])
@@ -399,7 +402,55 @@ def create_app(settings: Settings, *, ports: Ports, clock=None, policy=None, llm
                     reviewer_id="simulated-inspector", source="simulated_inspection", decided_at=clock.now()))
             except Exception as exc:  # noqa: BLE001 - the finding is recorded; a card that cannot be made is said so
                 card = {"status": f"no card: {type(exc).__name__}: {exc}"[:200]}
-        return {"ticket_id": ticket_id, "finding": finding, "confirmed": confirmed, "card": card}
+        return {"ticket_id": ticket_id, "finding": finding, "confirmed": confirmed, "card": card,
+                "work_order": closed}
+
+    # ---------------- work orders: what a person does once an action is approved (contract 2.7.0) ----------------
+    from ..coordination import workorders as WO
+
+    def _close_work_order(ticket: dict, finding: str | None, detail: str) -> str | None:
+        """The inspector's report closes the work order that asked for the visit, with the finding as its outcome."""
+        wo = store.workorder_by_action(ticket["action_hash"])
+        if wo is None:
+            return None
+        note = f"inspection reported: {finding or 'no finding'}" + (f" ({detail[:120]})" if detail else "")
+        outcome, now_row = WO.set_status(store, wo["work_order_id"], "done", note, clock.now())
+        if outcome == "updated":
+            audit.append({"type": "workorder_status", "work_order_id": wo["work_order_id"],
+                          "incident_id": wo["incident_id"], "from": wo["status"], "to": "done", "via": "inspection_report",
+                          "ticket_id": ticket["ticket_id"], "finding": finding, "role": "inspector"})
+        return wo["work_order_id"]
+
+    WO_READ = ("operator", "client", "ops", "tech_manager", "inspector")
+    WO_WRITE = ("operator", "client")
+
+    @app.get("/v1/workorders")
+    def list_work_orders(status: str | None = None, incident_id: str | None = None,
+                         _: str = Depends(require(*WO_READ))):
+        if status is not None and status not in WO.STATUSES:
+            raise HTTPException(422, f"status is one of {', '.join(WO.STATUSES)}")
+        rows = store.workorders(status, incident_id)
+        return {"work_orders": [WO.as_contract(w).model_dump(mode="json") for w in rows],
+                "counts": {s: sum(1 for w in store.workorders() if w["status"] == s) for s in WO.STATUSES}}
+
+    @app.get("/v1/workorders/{work_order_id}")
+    def get_work_order(work_order_id: str, _: str = Depends(require(*WO_READ))):
+        wo = store.workorder_get(work_order_id)
+        if wo is None:
+            raise HTTPException(404, f"no work order {work_order_id}")
+        return WO.as_contract(wo).model_dump(mode="json")
+
+    @app.post("/v1/workorders/{work_order_id}/status")
+    def set_work_order_status(work_order_id: str, body: c.WorkOrderStatusIn, role: str = Depends(require(*WO_WRITE))):
+        outcome, wo = WO.set_status(store, work_order_id, str(body.status), body.note, clock.now())
+        if outcome == "missing":
+            raise HTTPException(404, f"no work order {work_order_id}")
+        if outcome == "refused":
+            raise HTTPException(409, f"work order {work_order_id} is {wo['status']}: it cannot become {body.status}")
+        if outcome == "updated":
+            audit.append({"type": "workorder_status", "work_order_id": work_order_id, "incident_id": wo["incident_id"],
+                          "to": str(body.status), "role": role, "note": body.note[:200], "via": "operator"})
+        return {"changed": outcome == "updated", "work_order": WO.as_contract(wo).model_dump(mode="json")}
 
     @app.get("/v1/inspections/closed-by-agent")
     def closed_by_agent(_: str = Depends(require("inspector", "ops"))):
@@ -432,7 +483,7 @@ def create_app(settings: Settings, *, ports: Ports, clock=None, policy=None, llm
         from .platform import build_router as platform_router
         app.include_router(operator_router(engine, store, settings, require, cfg))
         app.include_router(platform_router(engine, store, audit, settings, require, ports, scope=scope, bus=bus,
-                                           role_of=role_of, record_outcome=record_outcome))
+                                           role_of=role_of, record_outcome=record_outcome, vault=vault))
 
     # ---------------- secure Noosphere cards: approval, alerts, ledger, demo controls ----------------
     from .security import router as security_router
