@@ -52,6 +52,12 @@ CREATE TABLE IF NOT EXISTS outbox (
   seq INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT NOT NULL UNIQUE, event_type TEXT NOT NULL,
   entity_id TEXT NOT NULL, entity_version INTEGER NOT NULL, body TEXT NOT NULL, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS evidence_reports (evidence_id TEXT PRIMARY KEY, body TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS customer_replies (
+  incident_id TEXT NOT NULL, house TEXT NOT NULL, agree INTEGER NOT NULL, comment TEXT NOT NULL, created_at TEXT NOT NULL,
+  PRIMARY KEY (incident_id, house));
+CREATE TABLE IF NOT EXISTS customer_requests (
+  request_id TEXT PRIMARY KEY, house TEXT NOT NULL, subject TEXT NOT NULL, text TEXT NOT NULL, status TEXT NOT NULL,
+  created_at TEXT NOT NULL, reply TEXT NOT NULL DEFAULT '', replied_at TEXT, replied_by TEXT);
 CREATE TABLE IF NOT EXISTS executions (
   key TEXT PRIMARY KEY, execution_id TEXT NOT NULL, action_hash TEXT NOT NULL, state TEXT NOT NULL,
   detail TEXT NOT NULL, finished_at TEXT NOT NULL);
@@ -417,3 +423,41 @@ class Store:
                              f"updated_at=? WHERE work_order_id=? AND status IN ({marks})",
                              (status, note, note, now_iso, work_order_id, *allowed_from))
             return cur.rowcount == 1
+
+    # ---- the customer's side: their answer on a case, their requests to STEG and the operator's replies ----
+    def customer_reply_set(self, incident_id: str, house: str, agree: bool, comment: str, now_iso: str) -> None:
+        """One answer per house and case; a later answer replaces the earlier one (the audit keeps both)."""
+        with self._tx() as db:
+            db.execute("INSERT INTO customer_replies VALUES (?,?,?,?,?) ON CONFLICT(incident_id, house) "
+                       "DO UPDATE SET agree=?, comment=?, created_at=?",
+                       (incident_id, house, int(agree), comment, now_iso, int(agree), comment, now_iso))
+
+    def customer_replies(self, incident_id: str, house: str | None = None) -> list[dict]:
+        rows = self._all("SELECT house, agree, comment, created_at FROM customer_replies WHERE incident_id=?"
+                         + (" AND house=?" if house else "") + " ORDER BY created_at",
+                         [incident_id, *([house] if house else [])])
+        return [{"house": h, "agree": bool(a), "comment": cm, "at": at} for h, a, cm, at in rows]
+
+    _REQ_COLS = ["request_id", "house", "subject", "text", "status", "created_at", "reply", "replied_at", "replied_by"]
+
+    def request_add(self, req: dict) -> None:
+        with self._tx() as db:
+            db.execute("INSERT INTO customer_requests (request_id, house, subject, text, status, created_at) "
+                       "VALUES (?,?,?,?,?,?)", (req["request_id"], req["house"], req["subject"], req["text"], "open",
+                                                req["created_at"]))
+
+    def request_get(self, request_id: str) -> dict | None:
+        row = self._one(f"SELECT {', '.join(self._REQ_COLS)} FROM customer_requests WHERE request_id=?", (request_id,))
+        return dict(zip(self._REQ_COLS, row)) if row else None
+
+    def requests(self, house: str | None = None, status: str | None = None) -> list[dict]:
+        where = [f"{col}=?" for col, v in (("house", house), ("status", status)) if v]
+        rows = self._all(f"SELECT {', '.join(self._REQ_COLS)} FROM customer_requests"
+                         + (f" WHERE {' AND '.join(where)}" if where else "") + " ORDER BY created_at DESC, request_id",
+                         [v for v in (house, status) if v])
+        return [dict(zip(self._REQ_COLS, r)) for r in rows]
+
+    def request_reply(self, request_id: str, reply: str, by: str, now_iso: str) -> bool:
+        with self._tx() as db:
+            return db.execute("UPDATE customer_requests SET status='answered', reply=?, replied_at=?, replied_by=? "
+                              "WHERE request_id=?", (reply, now_iso, by, request_id)).rowcount == 1

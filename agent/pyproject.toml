@@ -20,8 +20,8 @@ build-backend = "setuptools.build_meta"
 include = ["energymind_agent*", "energymind_testbench*"]
 
 [tool.setuptools.package-data]
-energymind_agent = ["llm/prompts/*.md", "service/static/*", "service/static/platform/*", "service/static/platform/js/*",
-                    "service/static/platform/fonts/*"]
+energymind_agent = ["llm/prompts/*.md", "service/static/*", "service/static/platform-classic/*", "service/static/platform-classic/js/*",
+                    "service/static/platform-classic/fonts/*", "service/static/platform/**/*"]
 energymind_testbench = ["static/*"]
 
 [tool.pytest.ini_options]

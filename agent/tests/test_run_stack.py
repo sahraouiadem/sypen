@@ -124,3 +124,10 @@ def test_the_vault_is_on_only_when_postgres_is_configured_and_never_falls_back(s
     assert env["EM_NOOSPHERE_DSN"] == "postgresql://energymind:p%40ss%2Fw@127.0.0.1:5432/energymind"
     assert env["EM_QDRANT_URL"] == "http://q:6333"
     assert env["EM_CLIENT_API_KEY"] and env["EM_TECH_MANAGER_API_KEY"]    # the new roles get stack keys
+
+
+def test_the_demo_customers_are_bound_to_the_first_houses(stack):
+    s = {k: f"key-{k}" for k in stack.KEYS}
+    env = stack.customer_env(s, ["house_01", "house_02", "house_03", "house_04"])["EM_CLIENT_KEYS"]
+    assert env == "key-CUSTOMER_KEY_1:house_01,key-CUSTOMER_KEY_2:house_02,key-CUSTOMER_KEY_3:house_03"
+    assert stack.customer_env(s, ["house_01"])["EM_CLIENT_KEYS"] == "key-CUSTOMER_KEY_1:house_01"

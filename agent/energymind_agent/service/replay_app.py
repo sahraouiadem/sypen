@@ -21,7 +21,7 @@ from ..infra.audit import JsonlAudit
 from ..infra.clock import FakeClock
 from ..infra.store import Store
 
-STATIC = Path(__file__).resolve().parent / "static" / "platform"
+STATIC = Path(__file__).resolve().parent / "static" / "platform-classic"
 _HIDDEN = {"prev_hash", "hash", "kind"}
 _TYPES = {".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2"}
 
@@ -85,13 +85,13 @@ def create_replay_app(data_dir: str | Path, *, speed: float, feeder: dict, max_g
     # ---------------- pages ----------------
     @app.get("/", include_in_schema=False)
     def root():
-        return RedirectResponse("/platform")
+        return RedirectResponse("/platform-classic")
 
-    @app.get("/platform", include_in_schema=False)
+    @app.get("/platform-classic", include_in_schema=False)
     def page():
         return FileResponse(STATIC / "index.html", media_type="text/html")
 
-    @app.get("/platform/{path:path}", include_in_schema=False)
+    @app.get("/platform-classic/{path:path}", include_in_schema=False)
     def asset(path: str):
         f = (STATIC / path).resolve()
         if not f.is_relative_to(STATIC.resolve()) or not f.is_file() or f.suffix not in _TYPES:

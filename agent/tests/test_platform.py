@@ -54,9 +54,9 @@ def app_client(tmp_path, monkeypatch):
 def test_the_root_opens_the_platform(app_client):
     r = app_client.get("/", follow_redirects=False)
     assert r.status_code in (302, 307) and r.headers["location"] == "/platform"
-    assert app_client.get("/platform").status_code == 200
-    assert app_client.get("/platform/js/main.js").status_code == 200
-    assert app_client.get("/platform/../app.py").status_code == 404
+    assert app_client.get("/platform-classic").status_code == 200
+    assert app_client.get("/platform-classic/js/main.js").status_code == 200
+    assert app_client.get("/platform-classic/../app.py").status_code == 404
 
 
 def test_reading_needs_an_operator_or_ops_key(app_client):
@@ -115,7 +115,7 @@ def test_the_live_feed_has_a_sentence_for_every_step_the_agent_records():
     types = {m for f in sources for m in re.findall(r'"type":\s*"([a-z_]+)"', f.read_text(encoding="utf-8"))}
     types.discard("json_schema")
     types.discard("function")            # the loop's tool_choice dictionary, not a logged event
-    js = (pkg / "service" / "static" / "platform" / "js" / "trail.js").read_text(encoding="utf-8")
+    js = (pkg / "service" / "static" / "platform-classic" / "js" / "trail.js").read_text(encoding="utf-8")
     told = set(re.findall(r'case "([a-z_]+)":', js))
     assert types and not types - told, f"no sentence for {sorted(types - told)}"
 
@@ -227,7 +227,7 @@ def test_try_says_when_the_stream_service_is_unreachable(tmp_path):
 def test_no_screen_names_a_teammate():
     """One team voice on the platform (jury plan Task 4): credits live in the README and the report."""
     import re
-    static = Path(__file__).resolve().parents[1] / "energymind_agent" / "service" / "static" / "platform"
+    static = Path(__file__).resolve().parents[1] / "energymind_agent" / "service" / "static" / "platform-classic"
     hits = [f"{p.name}:{i}" for p in static.rglob("*") if p.suffix in (".js", ".html")
             for i, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1)
             if re.search(r"teammate|ML owner|ML team|their detector", line, re.I)]
@@ -392,14 +392,14 @@ def test_the_platform_page_carries_the_new_panels(app_client):
     """Design 5.8: the model on every house, the time on the wall clock, the triage split and scorecard, the case
     story, the simulated inspection and the card's origin."""
     get = lambda p: app_client.get(p).text                                     # noqa: E731
-    assert 'id="scoreline"' in get("/platform")
-    main = get("/platform/js/main.js")
+    assert 'id="scoreline"' in get("/platform-classic")
+    main = get("/platform-classic/js/main.js")
     assert "/v1/platform/scorecard" in main and "setVerdict" in main and "scored_at" in main
-    assert "setVerdict" in get("/platform/js/feeder.js")
-    stage = get("/platform/js/stage.js")
+    assert "setVerdict" in get("/platform-classic/js/feeder.js")
+    stage = get("/platform-classic/js/stage.js")
     assert "Inspection (simulated)" in stage and "model_lead_tested" in stage and "Closed by the agent" in stage
-    assert "scorecard" in get("/platform/js/results.js")
-    assert "simulated inspection" in get("/platform/js/noosphere.js")
+    assert "scorecard" in get("/platform-classic/js/results.js")
+    assert "simulated inspection" in get("/platform-classic/js/noosphere.js")
 
 
 def test_results_carry_the_weighing_calibration(app_client, tmp_path, monkeypatch):
@@ -413,10 +413,10 @@ def test_results_carry_the_weighing_calibration(app_client, tmp_path, monkeypatc
 
 
 def test_the_case_page_shows_the_weighed_evidence(app_client):
-    stage = app_client.get("/platform/js/stage.js").text
+    stage = app_client.get("/platform-classic/js/stage.js").text
     assert "weighed" in stage and "belief_updated" in stage and "was among the causes the agent kept" \
-        in app_client.get("/platform/js/main.js").text
-    assert "belief_calibration" in app_client.get("/platform/js/results.js").text
+        in app_client.get("/platform-classic/js/main.js").text
+    assert "belief_calibration" in app_client.get("/platform-classic/js/results.js").text
 
 
 def test_the_noosphere_macro_f1_is_read_from_the_results_file_never_typed(app_client, tmp_path, monkeypatch):

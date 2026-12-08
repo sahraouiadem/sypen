@@ -22,7 +22,9 @@ import time
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
 
+from .cases import RequestReplyIn, audience_of, incident_rows
 from .evidence import last_version, load_case, load_impact
+from .series import house_series, transformer_series
 
 
 def detector_results_path() -> Path:
@@ -131,7 +133,8 @@ def detector_gate(audit_path: str | None) -> dict | None:
                                      "rows": rec.get("rows"), "ran_at": rec.get("ran_at"), "stale": now != hashes}}
 from .operator import ALL_STATES, _origin, investigation_detail
 
-STATIC = Path(__file__).resolve().parent / "static" / "platform"
+STATIC = Path(__file__).resolve().parent / "static" / "platform-classic"      # the vanilla UI, kept as a fallback
+NEXT = Path(__file__).resolve().parent / "static" / "platform"                # the Next.js static export (/platform)
 DEFAULT_CONFIG = Path(__file__).resolve().parents[2] / "configs" / "platform.yaml"
 _HIDDEN = {"prev_hash", "hash", "kind"}          # chain bookkeeping, not information
 
@@ -151,24 +154,26 @@ def _url(settings, port: dict) -> str | None:
 
 
 def build_router(engine, store, audit, settings, require, ports, cfg_path: str | None = None,
-                 scope=None, bus=None, role_of=None, record_outcome=None, vault=None) -> APIRouter:
+                 scope=None, bus=None, role_of=None, record_outcome=None, vault=None, clock=None) -> APIRouter:
     pcfg = load_platform_config(cfg_path or settings.platform_config_path)
     live = pcfg["live"]
     r = APIRouter()
     read = [Depends(require("operator", "ops"))]
+    # the technical manager reads the anomaly views (never writes): the same GET routes with their role added
+    see = [Depends(require("operator", "ops", "tech_manager"))]
 
     # ---------------- the page ----------------
     @r.get("/", include_in_schema=False)
     def root():
         return RedirectResponse("/platform")
 
-    @r.get("/platform", include_in_schema=False)
+    @r.get("/platform-classic", include_in_schema=False)
     def page():
         return FileResponse(STATIC / "index.html", media_type="text/html", headers={"Cache-Control": "no-cache"})
 
     types = {".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2"}
 
-    @r.get("/platform/{path:path}", include_in_schema=False)
+    @r.get("/platform-classic/{path:path}", include_in_schema=False)
     def asset(path: str):
         f = (STATIC / path).resolve()
         folder = f.parent.relative_to(STATIC.resolve()).as_posix() if f.is_relative_to(STATIC.resolve()) else None
@@ -177,44 +182,55 @@ def build_router(engine, store, audit, settings, require, ports, cfg_path: str |
         return FileResponse(f, media_type=types[f.suffix],
                             headers={"Cache-Control": "public, max-age=86400" if f.suffix == ".woff2" else "no-cache"})
 
-    # ---------------- live ----------------
-    @r.get("/v1/platform/incidents", dependencies=read)
-    def incidents():
-        rows = []
-        for thread, status, deadline in store.list_investigations(ALL_STATES):
-            try:
-                res = engine.resource(thread)
-            except Exception:  # noqa: BLE001 - a broken row never hides the others
-                continue
-            st = engine.snapshot(thread) or {}
-            inc = (st.get("request") or {}).get("incident", {})
-            v = (inc.get("verdicts") or [{}])[0]
-            lead = (inc.get("leads") or [{}])[0]           # a physics-led case has no verdict (contract 2.5.0)
-            p = res.proposal
-            rows.append({
-                "investigation_id": thread, "incident_id": res.incident_id, "version": res.incident_version,
-                "state": res.state, "step": st.get("step"), "node": v.get("node_id") or lead.get("node_id"),
-                "nodes": inc.get("node_ids", []), "origin": _origin(inc),       # who opened it: physics | both | model
-                "label": v.get("label"), "confidence": v.get("confidence"), "start": v.get("start") or lead.get("start"),
-                "proposal_status": p.status if p else None, "escalation": p.escalation_reason if p else None,
-                "actions": [a.action for a in p.proposed_actions] if p else [],
-                "generator": p.explanation.generator if p else None,
-                "pending": len(res.pending_approval_action_hashes), "checks_used": res.checks_used,
-                "llm_calls": res.llm_calls_used, "updated_at": res.updated_at.isoformat(),
-                "causes": {s: sorted({h.kind for h in p.hypotheses if h.status == s})
-                           for s in ("supported", "open", "eliminated")} if p else {},
-                "laws": st.get("law_screen") or {}, "footprint": st.get("footprint")})
-        rows.sort(key=lambda x: x["updated_at"], reverse=True)
-        return rows[:live["incidents"]]
+    # the Next.js export: a real file, else `<path>.html` / `<path>/index.html` (its routes), else index.html for a path
+    # without an extension (client-side routing); a missing asset (has an extension) stays a 404
+    @r.get("/platform", include_in_schema=False)
+    @r.get("/platform/{path:path}", include_in_schema=False)
+    def next_app(path: str = ""):
+        root = NEXT.resolve()
+        base = (root / path).resolve()
+        if not base.is_relative_to(root):
+            raise HTTPException(404)
+        for f in (base, base.with_name(base.name + ".html"), base / "index.html"):
+            if f.is_file() and f.is_relative_to(root):
+                immutable = f.relative_to(root).parts[:2] == ("_next", "static")
+                return FileResponse(f, headers={"Cache-Control": "public, max-age=31536000, immutable" if immutable
+                                                else "no-cache"})
+        if base.suffix or not (root / "index.html").is_file():
+            raise HTTPException(404)
+        return FileResponse(root / "index.html", media_type="text/html", headers={"Cache-Control": "no-cache"})
 
-    @r.get("/v1/platform/incidents/{investigation_id}", dependencies=read)
+    # ---------------- live ----------------
+    @r.get("/v1/platform/incidents", dependencies=see)
+    def incidents():
+        return incident_rows(engine, store, pcfg)[:live["incidents"]]
+
+    @r.get("/v1/platform/incidents/{investigation_id}", dependencies=see)
     def incident(investigation_id: str):
         d = investigation_detail(engine, investigation_id)
         iid = d["resource"]["incident_id"]
         trace = [{k: v for k, v in e.items() if k not in _HIDDEN} for e in audit.read() if e.get("incident_id") == iid]
-        return {**d, "trace": last_version(trace)}
+        kinds = sorted({h["kind"] for h in (d["resource"].get("proposal") or {}).get("hypotheses", [])
+                        if h.get("status") == "supported"})
+        replies = store.customer_replies(iid)           # the customer's answer, as the operator sees it on the case
+        return {**d, "trace": last_version(trace), "audience": audience_of(kinds, pcfg["audience"]),
+                "customer_reply": replies[-1] if replies else None, "customer_replies": replies}
 
-    @r.get("/v1/platform/events", dependencies=read)
+    # ---------------- what customers ask STEG, and the operator's reply ----------------
+    @r.get("/v1/platform/requests", dependencies=read)
+    def customer_requests(status: str | None = None, house: str | None = None):
+        rows = store.requests(house, status)
+        return {"requests": rows, "open": sum(1 for x in store.requests() if x["status"] == "open")}
+
+    @r.post("/v1/platform/requests/{request_id}/reply")
+    def reply_to_request(request_id: str, body: RequestReplyIn, role: str = Depends(require("operator"))):
+        if store.request_get(request_id) is None:
+            raise HTTPException(404, f"no request {request_id}")
+        store.request_reply(request_id, body.text.strip(), role, clock.now().isoformat())
+        audit.append({"type": "request_replied", "request_id": request_id, "role": role, "reply_chars": len(body.text)})
+        return store.request_get(request_id)
+
+    @r.get("/v1/platform/events", dependencies=see)
     def events(after: int = 0):
         """The agent's audit trail from position `after` on (the page polls with the `next` it was given). A restart
         of the agent keeps the trail, so a cursor stays valid."""
@@ -287,7 +303,7 @@ def build_router(engine, store, audit, settings, require, ports, cfg_path: str |
         return StreamingResponse(gen(), media_type="text/event-stream",
                                  headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
-    @r.get("/v1/platform/feeder", dependencies=read)
+    @r.get("/v1/platform/feeder", dependencies=see)
     def feeder():
         """The feeder as the node context describes it: buses, branches, houses on their buses."""
         nc = getattr(ports, "node_context", None)
@@ -332,6 +348,20 @@ def build_router(engine, store, audit, settings, require, ports, cfg_path: str |
                 "ext_grids": [e["bus_id"] for e in zone.get("ext_grids", [])],
                 "boundary": ((d or {}).get("boundary") or {}).get("meter_id")}
 
+    # ---------------- measured series for the charts (the window ends at the live replay clock) ----------------
+    @r.get("/v1/platform/houses/{house}/series", dependencies=see)
+    def house_series_route(house: str, hours: int | None = None):
+        return house_series(ports, scope, settings, clock, pcfg, house, hours)
+
+    @r.get("/v1/platform/transformer/series", dependencies=see)
+    def transformer_series_route(hours: int | None = None, house: str | None = None):
+        """The feeder's boundary (transformer) meter. Any house of the feeder names it: `house`, else the first one with
+        a case, else EM_PLATFORM_PROBE_NODE."""
+        probe = house or next((x["node"] for x in incident_rows(engine, store, pcfg) if x.get("node")), None)             or os.environ.get("EM_PLATFORM_PROBE_NODE")
+        if not probe:
+            raise HTTPException(409, "no house is known to ask the node context for the transformer meter: pass ?house=")
+        return transformer_series(ports, scope, settings, clock, pcfg, probe, hours)
+
     # ---------------- the agent, the case library, the graph explorer, the measured results ----------------
     @r.get("/v1/platform/agent", dependencies=read)
     def agent():
@@ -362,7 +392,7 @@ def build_router(engine, store, audit, settings, require, ports, cfg_path: str |
                     "retrievals": retrievals}
 
     # ---------------- the noosphere: what this site shares with others, what never leaves it, and why ----------------
-    @r.get("/v1/platform/scorecard", dependencies=read)
+    @r.get("/v1/platform/scorecard", dependencies=see)
     def scorecard_route():
         """Design 5.6: measured in the open; the inspection service adds its after-the-fact evaluation (counts)."""
         from .scorecard import scorecard
@@ -487,7 +517,7 @@ def build_router(engine, store, audit, settings, require, ports, cfg_path: str |
                            "rejected": len(decided["rejected"]), "overridden": len(decided["overridden"])},
                 "share": {**share, "reason": share_why}}
 
-    @r.get("/v1/platform/noosphere", dependencies=read)
+    @r.get("/v1/platform/noosphere", dependencies=see)
     def noosphere():
         try:
             f = feeder()
@@ -514,7 +544,7 @@ def build_router(engine, store, audit, settings, require, ports, cfg_path: str |
         except Exception as exc:  # noqa: BLE001
             raise HTTPException(503, f"grid graph unavailable ({type(exc).__name__}: {str(exc)[:160]})") from None
 
-    @r.get("/v1/platform/results", dependencies=read)
+    @r.get("/v1/platform/results", dependencies=see)
     def results():
         from ..infra.paths import RESULTS_DIR
         path = Path(os.environ.get("EM_AGENT_RESULTS") or RESULTS_DIR / "ml_impact_agent.json")
@@ -522,6 +552,9 @@ def build_router(engine, store, audit, settings, require, ports, cfg_path: str |
         # source (run_stack sets EM_DETECTOR_RESULTS), else v4's
         det = detector_results_path()
         detector = json.loads(det.read_text(encoding="utf-8")) if det.exists() else None
+        # the same measurement after merging the four sensor-fault subtypes into one type (before / after)
+        merged_path = det.with_name(f"{det.stem}_merged{det.suffix}")
+        detector_merged = json.loads(merged_path.read_text(encoding="utf-8")) if merged_path.exists() else None
         # what running the agent costs, measured from its audit (services benchmark.running_cost)
         rc = Path(os.environ.get("EM_RUNNING_COST") or RESULTS_DIR / "running_cost.json")
         running = json.loads(rc.read_text(encoding="utf-8")) if rc.exists() else None
@@ -530,10 +563,11 @@ def build_router(engine, store, audit, settings, require, ports, cfg_path: str |
         belief_cal = {k: v for k, v in json.loads(bc.read_text(encoding="utf-8")).items() if k != "events"}             if bc.exists() else None
         if not path.exists():
             return {"available": False, "why": f"no evaluation at {path.name}: run agent/scripts/ml_impact_e2e.py",
-                    "detector": detector, "running": running, "belief_calibration": belief_cal}
+                    "detector": detector, "detector_merged": detector_merged, "running": running,
+                    "belief_calibration": belief_cal}
         d = json.loads(path.read_text(encoding="utf-8"))
         return {"available": True, "summary": d.get("summary", {}), "rows": d.get("rows", {}), "detector": detector,
-                "running": running, "belief_calibration": belief_cal,
+                "detector_merged": detector_merged, "running": running, "belief_calibration": belief_cal,
                 **{k: d.get(k) for k in ("from", "to", "dataset", "note")}}
 
     # ---------------- integrations ----------------
@@ -589,7 +623,7 @@ def build_router(engine, store, audit, settings, require, ports, cfg_path: str |
             raise HTTPException(resp.status_code, str(detail)[:300])
         return resp.json()
 
-    @r.get("/v1/platform/replay", dependencies=read)
+    @r.get("/v1/platform/replay", dependencies=see)
     def replay_status():
         return _replay("GET", "/v1/replay")
 

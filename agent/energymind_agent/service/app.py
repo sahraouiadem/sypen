@@ -7,7 +7,8 @@ Roles (one API key each, compared in constant time):
   ops        GET /v1/incidents/rejected, POST /v1/admin/maintenance
   operator, client, ops, tech_manager, inspector   GET /v1/workorders, GET /v1/workorders/{id}
   operator, client                                  POST /v1/workorders/{id}/status
-  any        GET /v1/investigations/{id}
+  any        GET /v1/investigations/{id}   (any key but a customer's)
+  customer   GET /v1/me, /v1/customer/*            a key bound to one house (EM_CLIENT_KEYS): its own house only
 Probes (/healthz, /readyz, /metrics) need no key. The service refuses to start without keys or a scope secret: it fails
 closed. Background duties (watchdog, expiry sweeper, recovery) run on an interval and on demand.
 """
@@ -77,6 +78,10 @@ def create_app(settings: Settings, *, ports: Ports, clock=None, policy=None, llm
         ("inspector", settings.inspector_api_key), ("client", settings.client_api_key),
         ("tech_manager", settings.tech_manager_api_key)) if key is not None
         for k in key.get_secret_value().split(",") if k.strip()]
+    # customer keys: each bound to one house; their own role, so a customer can never reach what `client` may (cards,
+    # work orders) nor an endpoint that is open to every other role
+    client_houses = settings.client_key_houses()
+    keys += [("customer", k) for k, _ in client_houses]
     if not keys:
         raise RuntimeError("no api key configured: refusing to start unauthenticated "
                            "(set EM_DETECTOR_API_KEY, EM_APPROVALS_API_KEY, EM_OPS_API_KEY)")
@@ -235,10 +240,16 @@ def create_app(settings: Settings, *, ports: Ports, clock=None, policy=None, llm
     def require(*roles: str):
         def dep(x_api_key: str | None = Header(default=None)) -> str:
             role = role_of(x_api_key)
-            if roles and role not in roles:
+            if (roles and role not in roles) or (not roles and role == "customer"):
                 raise HTTPException(403, f"role '{role}' may not call this endpoint")
             return role
         return dep
+
+    def identity(x_api_key: str | None) -> tuple[str, str | None]:
+        """(role, house): the house is set for a customer key only."""
+        role = role_of(x_api_key)
+        house = next((h for k, h in client_houses if hmac.compare_digest(k.encode(), x_api_key.encode())), None)             if role == "customer" else None
+        return role, house
 
     # ---------------- probes ----------------
     @app.get("/healthz")
@@ -483,7 +494,13 @@ def create_app(settings: Settings, *, ports: Ports, clock=None, policy=None, llm
         from .platform import build_router as platform_router
         app.include_router(operator_router(engine, store, settings, require, cfg))
         app.include_router(platform_router(engine, store, audit, settings, require, ports, scope=scope, bus=bus,
-                                           role_of=role_of, record_outcome=record_outcome, vault=vault))
+                                           role_of=role_of, record_outcome=record_outcome, vault=vault, clock=clock))
+
+    # ---------------- the customer's space (/v1/me, /v1/customer/*): keys bound to one house ----------------
+    from .customer import build_router as customer_router
+    from .platform import load_platform_config
+    app.include_router(customer_router(engine, store, audit, settings, ports, scope, clock, identity,
+                                       load_platform_config(settings.platform_config_path)))
 
     # ---------------- secure Noosphere cards: approval, alerts, ledger, demo controls ----------------
     from .security import router as security_router
@@ -517,5 +534,10 @@ def create_app(settings: Settings, *, ports: Ports, clock=None, policy=None, llm
     @app.post("/v1/admin/maintenance")
     def run_maintenance(_: str = Depends(require("ops"))):
         return maintenance()
+
+    if settings.dev_cors:                    # the Next dev server only (EM_DEV_CORS=1); never on in production
+        from fastapi.middleware.cors import CORSMiddleware
+        app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:3000"], allow_methods=["*"],
+                           allow_headers=["*"])
 
     return app

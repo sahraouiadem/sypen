@@ -4,7 +4,7 @@ r"""Play a recorded live run back in the platform, for recording the demo video.
 
 It copies the recorded run's folder (store, checkpoints, audit log) so the original is never touched, takes the
 feeder drawing, the agent card and the integrations once from the live stack (--live-url, key from .stack.env) or
-from what an earlier replay saved in the copy, and serves http://127.0.0.1:<port>/platform. The replay starts when
+from what an earlier replay saved in the copy, and serves http://127.0.0.1:<port>/platform-classic. The replay starts when
 the page opens; the footer names the recorded run and its date.
 """
 from __future__ import annotations
@@ -70,7 +70,7 @@ def main() -> int:
     load = lambda n: json.loads((copy / f"replay_{n}.json").read_text(encoding="utf-8"))      # noqa: E731
     app = create_replay_app(copy, speed=a.speed, max_gap_s=a.max_gap, feeder=load("feeder"), agent=load("agent"),
                             integrations=load("integrations"), results_path=a.results)
-    print(f"recorded run {src} at x{a.speed}: http://127.0.0.1:{a.port}/platform (any key signs in; read-only)")
+    print(f"recorded run {src} at x{a.speed}: http://127.0.0.1:{a.port}/platform-classic (any key signs in; read-only)")
     uvicorn.run(app, host="127.0.0.1", port=a.port, log_level="warning")
     return 0
 

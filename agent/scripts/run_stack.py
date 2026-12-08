@@ -32,7 +32,8 @@ APY = Path(sys.executable)
 STACK_ENV = AGENT / ".stack.env"
 
 KEYS = ["SCOPE_SECRET", "DETECTOR_KEY", "APPROVALS_KEY", "OPS_KEY", "ADMIN_KEY", "CURATION_KEY", "REVIEWER_KEY",
-        "OPERATOR_KEY", "BENCH_KEY", "TESTBENCH_KEY", "INSPECTOR_KEY", "CLIENT_KEY", "TECH_MANAGER_KEY"]
+        "OPERATOR_KEY", "BENCH_KEY", "TESTBENCH_KEY", "INSPECTOR_KEY", "CLIENT_KEY", "TECH_MANAGER_KEY",
+        "CUSTOMER_KEY_1", "CUSTOMER_KEY_2", "CUSTOMER_KEY_3"]     # one demo customer per key, each bound to one house
 
 
 def secrets_file() -> dict[str, str]:
@@ -149,6 +150,12 @@ def watch_env() -> dict[str, str]:
     return {"EM_WATCH_ENABLED": "1", "EM_WATCH_NODES": os.environ.get("EM_WATCH_NODES") or ",".join(house_ids())}
 
 
+def customer_env(s: dict[str, str], houses: list[str]) -> dict[str, str]:
+    """EM_CLIENT_KEYS: each CUSTOMER_KEY_n is bound to the n-th house of the dataset (a customer reads only that house)."""
+    keys = [k for k in KEYS if k.startswith("CUSTOMER_KEY_")]
+    return {"EM_CLIENT_KEYS": ",".join(f"{s[k]}:{h}" for k, h in zip(keys, houses))}
+
+
 def env_for(s: dict[str, str], p: dict[str, int], state: Path) -> dict[str, dict[str, str]]:
     url = {k: f"http://127.0.0.1:{v}" for k, v in p.items()}
     base = {k: v for k, v in os.environ.items() if not k.startswith(("EM_", "EMS_"))}
@@ -230,6 +237,7 @@ def start(state: Path | None = None, *, quiet: bool = False) -> tuple[list[subpr
     s, p = secrets_file(), ports()
     state = state or AGENT / "data" / "stack"
     envs = env_for(s, p, state)
+    envs["agent"].update(customer_env(s, house_ids()))          # one demo customer per key, on the dataset's houses
     out = subprocess.DEVNULL if quiet else None
     procs = []
     try:

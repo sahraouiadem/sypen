@@ -23,7 +23,7 @@ class Settings(BaseSettings):
     llm_enabled: bool = True
     llm_required: bool = True
 
-    @field_validator("groq_api_key", "groq_api_keys", mode="before")
+    @field_validator("groq_api_key", "groq_api_keys", "client_keys", mode="before")
     @classmethod
     def _blank_is_none(cls, v):
         """`GROQ_API_KEY=` left empty in .env (up.ps1's "run without the model") is no key, not an empty one."""
@@ -49,6 +49,10 @@ class Settings(BaseSettings):
     operator_api_key: SecretStr | None = None     # operator interface (/operator): reads; decisions are forwarded to
                                                   # the approval service under the same operator key
     client_api_key: SecretStr | None = None       # the client: may approve a card for the Noosphere (secure cards)
+    # customer keys, each bound to ONE house: "key1:house_02,key2:house_05" (EM_CLIENT_KEYS). A house-bound key reads only
+    # that house's own data; it is not the `client` role above and cannot approve cards or work orders
+    client_keys: SecretStr | None = None
+    dev_cors: bool = False                        # EM_DEV_CORS=1: lets the Next dev server (localhost:3000) call the API
     tech_manager_api_key: SecretStr | None = None # the technical manager: reads security alerts, the ledger, card integrity
     # secure Noosphere cards: the vault exists only when a PostgreSQL DSN is set (compose `postgres`); never a fallback
     noosphere_dsn: str | None = None              # postgresql://... the `noosphere` schema (scripts/db/noosphere.sql)
@@ -97,6 +101,17 @@ class Settings(BaseSettings):
     # physics watch overrides (EM_WATCH_ENABLED=1, EM_WATCH_NODES=H01,H02): unset = what configs/agent.yaml says
     watch_enabled: bool | None = None
     watch_nodes: str | None = None            # comma-separated house ids
+
+    def client_key_houses(self) -> list[tuple[str, str]]:
+        """[(key, house)] from EM_CLIENT_KEYS; a pair that is not `key:house` stops the service at start."""
+        out = []
+        for pair in (self.client_keys.get_secret_value() if self.client_keys else "").split(","):
+            if pair.strip():
+                key, _, house = pair.strip().partition(":")
+                if not key.strip() or not house.strip():
+                    raise ValueError("EM_CLIENT_KEYS is 'key:house' pairs, comma-separated")
+                out.append((key.strip(), house.strip()))
+        return out
 
     def watch_overrides(self) -> dict:
         """The `watch` section values the environment overrides (nothing set: an empty dict)."""

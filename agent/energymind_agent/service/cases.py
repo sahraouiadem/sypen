@@ -1,0 +1,59 @@
+"""The platform's list of cases, shared by the operator's view and the customer's: one row per investigation, and who
+the case concerns (`audience`), read from the cause family the agent supports (energymind_contracts.HYPOTHESIS_FAMILY)
+through the table in configs/platform.yaml. Nothing here decides anything; it only reads and labels."""
+from __future__ import annotations
+
+from pydantic import BaseModel, Field
+
+import energymind_contracts as c
+
+from .operator import ALL_STATES, _origin
+
+
+class RequestReplyIn(BaseModel):
+    text: str = Field(min_length=1, max_length=2000)
+
+
+def kind_name(k) -> str:
+    return str(getattr(k, "value", k))
+
+
+def audience_of(kinds, acfg: dict) -> str:
+    """steg | customer | both, from the supported causes of a case. One family's table entry wins; a kind may override
+    its family (an outage concerns both); causes that concern different audiences concern both; nothing supported
+    yet falls to the configured default."""
+    found = {acfg["by_kind"].get(k) or acfg["by_family"].get(c.HYPOTHESIS_FAMILY.get(k, ""), acfg["undecided"])
+             for k in map(kind_name, kinds)}
+    if not found:
+        return acfg["undecided"]
+    return found.pop() if len(found) == 1 else acfg["mixed"]
+
+
+def incident_rows(engine, store, pcfg: dict) -> list[dict]:
+    rows = []
+    for thread, status, deadline in store.list_investigations(ALL_STATES):
+        try:
+            res = engine.resource(thread)
+        except Exception:  # noqa: BLE001 - a broken row never hides the others
+            continue
+        st = engine.snapshot(thread) or {}
+        inc = (st.get("request") or {}).get("incident", {})
+        v = (inc.get("verdicts") or [{}])[0]
+        lead = (inc.get("leads") or [{}])[0]           # a physics-led case has no verdict (contract 2.5.0)
+        p = res.proposal
+        causes = {s: sorted({kind_name(h.kind) for h in p.hypotheses if h.status == s})
+                  for s in ("supported", "open", "eliminated")} if p else {}
+        rows.append({
+            "investigation_id": thread, "incident_id": res.incident_id, "version": res.incident_version,
+            "state": res.state, "step": st.get("step"), "node": v.get("node_id") or lead.get("node_id"),
+            "nodes": inc.get("node_ids", []), "origin": _origin(inc),       # who opened it: physics | both | model
+            "label": v.get("label"), "confidence": v.get("confidence"), "start": v.get("start") or lead.get("start"),
+            "proposal_status": p.status if p else None, "escalation": p.escalation_reason if p else None,
+            "actions": [a.action for a in p.proposed_actions] if p else [],
+            "generator": p.explanation.generator if p else None,
+            "pending": len(res.pending_approval_action_hashes), "checks_used": res.checks_used,
+            "llm_calls": res.llm_calls_used, "updated_at": res.updated_at.isoformat(),
+            "causes": causes, "audience": audience_of(causes.get("supported", []), pcfg["audience"]),
+            "laws": st.get("law_screen") or {}, "footprint": st.get("footprint")})
+    rows.sort(key=lambda x: x["updated_at"], reverse=True)
+    return rows
