@@ -15,9 +15,9 @@ INS = {"X-API-Key": "k-inspector"}
 H = {n: "sha256:" + f"{n:064x}" for n in range(1, 12)}
 
 
-def value(inc, h, action, unit, amount, *, computable=True, tnd=None):
-    return {"type": "value_computed", "incident_id": inc, "incident_version": 1, "action": action, "action_hash": h,
-            "value_model": "m", "computable": computable, "unit": unit if computable else None,
+def value(inc, h, action, unit, amount, *, computable=True, tnd=None, key=None, version=1):
+    return {"type": "value_computed", "incident_id": inc, "incident_version": version, "action": action, "action_hash": h,
+            "value_model": "m", **({"value_key": key} if key else {}), "computable": computable, "unit": unit if computable else None,
             "amount": amount if computable else None, "tnd_equivalent": tnd, "reason": None if computable else "no"}
 
 
@@ -77,6 +77,48 @@ def test_an_approval_from_before_action_approved_existed_is_read_from_its_intent
             {"type": "execution_intent", "incident_id": "I-1", "action_hash": H[2], "approval_id": None, "authority": "auto"}]
     assert decisions_of(rows)["approved"].keys() == {H[1]}
     assert value_delivered(rows)["units"]["customer_minutes"] == 60.0
+
+
+def test_two_approved_actions_that_price_the_same_value_of_one_case_count_it_once():
+    # one outage: the crew and the customer notice both price its customer-minutes; the operator approves both
+    outage = [*case("I-1", value("I-1", H[1], "dispatch_crew", "customer_minutes", 360.0, key="outage_customer_minutes"),
+                    value("I-1", H[2], "notify_customers", "customer_minutes", 360.0, key="outage_customer_minutes")),
+              approved("I-1", H[1]), approved("I-1", H[2], "notify_customers")]
+    v = value_delivered(outage)
+    assert v["units"]["customer_minutes"] == 360.0 and v["computed"] == 1 and v["same_value_folded"] == 1
+    # one falsified meter: the billing review and the security check both price the billing gap
+    meter = [*case("I-2", value("I-2", H[3], "billing_review", "TND", 12.5, key="billing_gap"),
+                   value("I-2", H[4], "security_check", "TND", 12.5, key="billing_gap")),
+             approved("I-2", H[3], "billing_review"), approved("I-2", H[4], "security_check")]
+    assert value_delivered(meter)["units"]["TND"] == 12.5
+    both = value_delivered(outage + meter)
+    assert both["units"]["customer_minutes"] == 360.0 and both["units"]["TND"] == 12.5 and both["computed"] == 2
+    # a different case with the same key is another quantity
+    other = [*case("I-3", value("I-3", H[5], "dispatch_crew", "customer_minutes", 90.0, key="outage_customer_minutes")),
+             approved("I-3", H[5])]
+    assert value_delivered(outage + other)["units"]["customer_minutes"] == 450.0
+
+
+def test_approvals_across_incident_versions_count_the_latest_once_and_a_computable_one_before_a_gap():
+    rows = [*case("I-1", value("I-1", H[1], "dispatch_crew", "customer_minutes", 100.0, key="k", version=1)), approved("I-1", H[1]),
+            *case("I-1", value("I-1", H[2], "dispatch_crew", "customer_minutes", 140.0, key="k", version=2)), approved("I-1", H[2])]
+    assert value_delivered(rows)["units"]["customer_minutes"] == 140.0
+    gap = [*case("I-2", value("I-2", H[3], "billing_review", None, None, computable=False, key="g", version=2)), approved("I-2", H[3], "billing_review"),
+           *case("I-2", value("I-2", H[4], "security_check", "TND", 3.0, key="g", version=1)), approved("I-2", H[4], "security_check")]
+    v = value_delivered(gap)
+    assert v["units"]["TND"] == 3.0 and v["not_computable"] == 0 and v["computed"] == 1
+
+
+def test_every_priced_action_of_the_book_has_its_value_key_and_the_audit_carries_it(svc):
+    from energymind_agent.case.field_actions import ACTIONS
+    models = {m for e in ACTIONS.entries.values() for m in e.value.values()}
+    assert ACTIONS.value_key("outage_customer_minutes") == "outage_customer_minutes" and models
+    assert ACTIONS.value_key("billing_gap_tnd") == ACTIONS.value_key("meter_misbilling_kwh") == "billing_gap"
+    dispatch = {e.value["outage"] for n, e in ACTIONS.entries.items() if n in ("dispatch_crew", "notify_customers")}
+    assert len(dispatch) == 1                                         # both price the outage with the SAME model
+    client, app, *_ = svc
+    vals = [e for e in app.state.audit.read() if e["type"] == "value_computed"]
+    assert vals and all(e.get("value_key") for e in vals)
 
 
 def test_the_scorecard_carries_value_delivered():

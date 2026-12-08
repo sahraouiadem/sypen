@@ -34,7 +34,10 @@ def value_delivered(rows: list[dict]) -> dict:
     (`value_computed`) and the decisions people took. A value that could not be computed is counted as such, never
     replaced by a number; an overridden or rejected action delivers nothing; a case that told a benign event from a
     fault with nobody asked to decide counts its avoided dispatch. These are the values at stake in what was approved,
-    under value.yaml's assumptions, not savings measured on a bill."""
+    under value.yaml's assumptions, not savings measured on a bill. Two approved actions that price the same quantity of
+    the same case (value_key in configs/actions.yaml: the crew and the customer notice of one outage; a billing review and
+    a security check of one billing gap) deliver it once, as do approvals of the same case in later incident versions:
+    each (case, value_key) counts once, the latest version's, a computable one before one that is not."""
     valued: dict[str, dict] = {}
     case_vals: dict[str, dict] = {}
     open_reviews: dict[str, bool] = {}
@@ -66,13 +69,26 @@ def value_delivered(rows: list[dict]) -> dict:
             other[v.get("unit")] = other.get(v.get("unit"), 0) + 1
             computed += 1
 
+    once: dict[tuple, dict] = {}
+    folded = 0
     for h in decided["approved"]:
-        add(valued.get(h))
+        v = valued.get(h)
+        if v is None or not v.get("value_key"):          # an older audit row (no key): counted as it always was
+            add(v)
+            continue
+        key = (v.get("incident_id"), v["value_key"])
+        if key in once:
+            folded += 1
+        if key not in once or (bool(v.get("computable")), v.get("incident_version") or 0) > (
+                bool(once[key].get("computable")), once[key].get("incident_version") or 0):
+            once[key] = v
+    for v in once.values():
+        add(v)
     cases = [v for inc, v in case_vals.items() if not open_reviews.get(inc)]
     for v in cases:
         add(v)
     return {"units": {u: round(x, 3) for u, x in units.items()}, "other_units_counted": other, "computed": computed,
-            "not_computable": not_computable, "cases_valued": len(cases),
+            "not_computable": not_computable, "same_value_folded": folded, "cases_valued": len(cases),
             "actions": {k: len(v) for k, v in decided.items()},
             "note": "values at stake in what was approved, under the assumptions of configs/value.yaml; not savings "
                     "measured on a bill"}

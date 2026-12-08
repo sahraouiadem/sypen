@@ -172,13 +172,15 @@ class ProposalSteps:
     def _trace_values(self, proposal: c.Proposal) -> None:
         """The value of each ranked action (and of the case) goes to the audit: the scorecard's value_delivered is computed
         from these entries and the decisions, never from anything else. Numbers and ids only, no series."""
+        from ..case.field_actions import ACTIONS
         entries = [(r.action, r.action_hash, r.rank, r.authority, r.value) for r in proposal.ranked_actions]
         if proposal.case_value is not None:
             entries.append(("case", None, None, None, proposal.case_value))
         for action, h, rank, authority, v in entries:
             self._trace({"type": "value_computed", "incident_id": proposal.incident_id,
                          "incident_version": proposal.incident_version, "action": action, "action_hash": h, "rank": rank,
-                         "authority": authority, "value_model": v.value_model, "computable": v.computable,
+                         "authority": authority, "value_model": v.value_model, "value_key": ACTIONS.value_key(v.value_model),
+                         "computable": v.computable,
                          "unit": v.unit, "amount": v.amount, "tnd_equivalent": v.tnd_equivalent,
                          "assumptions": list(v.assumptions), "evidence_ids": list(v.evidence_ids),
                          "claim_check": v.claim_check, "reason": None if v.computable else v.reason})

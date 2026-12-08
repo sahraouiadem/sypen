@@ -12,6 +12,10 @@
 #           an asset-mutating action while several causes are open).
 # value:    cause -> value model of coordination/value.py that prices the action for that cause. Without an entry the
 #           value is reported as not computable, never as a guess.
+# value_keys: value model -> the quantity it measures. Two actions priced by models with the same key (the crew and the
+#           customer notice both price the same outage's customer-minutes; a billing review and a security check both price
+#           the same billing gap) deliver that quantity ONCE: the scorecard's value_delivered counts each (case, key) once,
+#           however many of those actions are approved. A model without a key is its own quantity.
 # work_order: who (role key), where (the node of the action), due_minutes after the approval, checklist (step keys).
 name: actions-1
 
@@ -138,6 +142,12 @@ actions:
   isolate_load:
     work_order: {who: field_crew, due_minutes: 120,
                  checklist: [confirm_precondition, open_supply, verify_isolation, record_rollback]}
+
+value_keys:
+  outage_customer_minutes: outage_customer_minutes
+  billing_gap_tnd: billing_gap          # the same unbilled energy, in dinars ...
+  meter_misbilling_kwh: billing_gap     # ... or in kWh: one gap, counted once whichever action prices it
+  overload_exposure: overload_exposure
 
 # the value the case itself delivers without any action: the benign event told apart from a fault (no dispatch needed)
 case_value:

@@ -67,6 +67,10 @@ class ActionBook:
     entries: dict
     case_value: dict
     value: V.ValueConfig
+    value_keys: dict = field(default_factory=dict)       # value model -> the quantity it measures (counted once per case)
+
+    def value_key(self, model: str) -> str:
+        return self.value_keys.get(model, model)
 
 
 def _observation(obs: dict, where: str) -> dict:
@@ -121,12 +125,16 @@ def load_book(actions_path: str | Path | None = None, value_path: str | Path | N
     for model in (d.get("case_value") or {}).values():
         if model not in V.MODELS:
             raise ValueError(f"case_value: unknown value model {model!r}")
+    for model in (d.get("value_keys") or {}):
+        if model not in V.MODELS:
+            raise ValueError(f"value_keys: unknown value model {model!r}")
     contract_max = next(m.le for m in c.RankedAction.model_fields["rank"].metadata if hasattr(m, "le"))
     top = int(d["ranking"]["max_actions"])
     if top < 1 or top > contract_max:
         raise ValueError(f"ranking.max_actions is between 1 and the contract's {contract_max}")
     return ActionBook(name=d["name"], version=c.sha256_of({"actions": atext, "value": vtext}), max_actions=top,
-                      entries=entries, case_value=dict(d.get("case_value") or {}), value=cfg)
+                      entries=entries, case_value=dict(d.get("case_value") or {}), value=cfg,
+                      value_keys=dict(d.get("value_keys") or {}))
 
 
 ACTIONS = load_book()

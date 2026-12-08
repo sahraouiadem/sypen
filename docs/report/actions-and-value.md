@@ -113,6 +113,13 @@ proposed it, summed per unit; the avoided dispatch of a case that told a benign 
 decide; counts of approved, rejected and overridden actions; and the number of values that were not computable. A
 rejected, overridden or undecided action delivers nothing; an overridden action's replacement has no recorded value.
 
+One quantity is delivered once. Each priced action carries a `value_key` in its `value_computed` entry (from `value_keys` in
+`actions.yaml`: the crew and the customer notice of one outage both price `outage_customer_minutes`; a billing review and
+a security check, or a meter recalibration, price the same `billing_gap`). Each (case, value_key) is counted once, however
+many of those actions are approved and across incident versions (the latest version, a computable value before one that is
+not); `same_value_folded` says how many approved values were folded into another. Audit rows from before the key existed
+are counted as they always were.
+
 ## What is NOT claimed
 
 - A value is what is at stake in what was approved, under the assumptions above. It is **not** a saving measured on a bill,
