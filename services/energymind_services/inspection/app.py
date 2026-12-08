@@ -23,7 +23,7 @@ from typing import Callable
 
 import httpx
 import pandas as pd
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, HTTPException
 
 from energymind_contracts import kind_of
 
@@ -48,12 +48,14 @@ class Inspector:
                  report: Callable[[str, dict], object], closed_by_agent: Callable[[], list[dict]],
                  fault_to_cause: dict[str, str] | None = None, delay_s: float = 90,
                  hard_negatives: Callable[[], list[dict]] | None = None,
+                 scenarios: Callable[[], list[dict]] | None = None,
                  now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)):
         self.case_of, self.injections, self.labels = case_of, injections, labels
         self.open_tickets, self.report, self.closed_by_agent = open_tickets, report, closed_by_agent
         self.fault_to_cause = fault_to_cause or FAULT_TO_CAUSE
         self.delay_s, self.now = float(delay_s), now
         self.hard_negatives: Callable[[], list[dict]] = hard_negatives or (lambda: [])
+        self.scenarios: Callable[[], list[dict]] = scenarios or (lambda: [])
         self.done: set[str] = set()
 
     def truth(self, incident_id: str, house: str) -> dict:
@@ -118,21 +120,46 @@ def _http_inspector(settings: dict) -> Inspector:
         r.raise_for_status()
         return r.json()
 
+    def testbed_dsn() -> str | None:
+        """em_inspector's DSN when the stack serves the PostgreSQL testbed: its truth is in testbed_truth, which this
+        role alone can read (scripts/db/testbed.sql). None on any other dataset."""
+        from ..data.testbed_db import role_dsn
+        from ..settings import load_dataset_config
+        m = load_dataset_config().get("measured") or {}
+        return role_dsn("em_inspector") if m.get("format") == "postgres" else None
+
     def labels():
         if "labels" not in cache:
-            from ..benchmark.v3_labels import v3_events          # R10: the one service allowed to open them
-            from ..settings import load_dataset_config
-            cache["labels"] = v3_events(load_dataset_config(), None)     # the source the stack serves (v3 or v4)
+            dsn = testbed_dsn()
+            if dsn:
+                from ..data import testbed_db
+                cache["labels"] = testbed_db.truth_events(dsn, "fault")
+            else:
+                from ..benchmark.v3_labels import v3_events          # R10: the one service allowed to open them
+                from ..settings import load_dataset_config
+                cache["labels"] = v3_events(load_dataset_config(), None)     # the source the stack serves (v3 or v4)
         return cache["labels"]
 
     def hard_negatives():
         if "hard" not in cache:
-            from ..benchmark.v3_labels import hard_negative_windows
-            from ..settings import load_dataset_config
-            cache["hard"] = hard_negative_windows(load_dataset_config(), None)
+            dsn = testbed_dsn()
+            if dsn:
+                from ..data import testbed_db
+                cache["hard"] = testbed_db.truth_events(dsn, "hard_negative")
+            else:
+                from ..benchmark.v3_labels import hard_negative_windows
+                from ..settings import load_dataset_config
+                cache["hard"] = hard_negative_windows(load_dataset_config(), None)
         return cache["hard"]
 
-    return Inspector(hard_negatives=hard_negatives,
+    def scenarios():
+        dsn = testbed_dsn()
+        if dsn is None:
+            return []
+        from ..data import testbed_db
+        return testbed_db.truth_scenarios(dsn)
+
+    return Inspector(hard_negatives=hard_negatives, scenarios=scenarios,
         case_of=lambda inc: get(f"{replay}/v1/replay/cases/{inc}", admin),
         injections=lambda: get(f"{replay}/v1/replay/injections", admin, []),
         labels=labels,
@@ -179,6 +206,16 @@ def create_app(inspector: Inspector | None = None, settings: dict | None = None)
     @app.get("/v1/evaluation", dependencies=guard)
     def evaluation():
         return inspector.evaluation()
+
+    @app.get("/v1/evaluation/scenarios", dependencies=guard)
+    def evaluation_scenarios():
+        """The jury scenarios WITH their truth (window, expected family and cause, expected actions, the evidence the
+        value is computed from). Read from testbed_truth as role em_inspector; the replay service's catalogue has none
+        of this. 404 when the stack serves a dataset with no scenarios."""
+        got = inspector.scenarios()
+        if not got:
+            raise HTTPException(404, "this dataset declares no scenarios")
+        return got
 
     return app
 

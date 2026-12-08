@@ -75,10 +75,15 @@ class RawStreamSource:
     def __init__(self, measured, bundle: _Bundle, history_steps: int, pv_kwp: dict[str, float]):
         self.measured, self.b, self.history, self.pv_kwp = measured, bundle, int(history_steps), pv_kwp
         cfg = measured.cfg
-        rel = cfg["layout"].get("boundary_file")
-        if not rel:
-            raise ValueError("raw_stream needs the transformer meter: the dataset config declares no layout.boundary_file")
-        self._trafo = _naive(read_timed_csv(Path(measured.root) / rel, cfg, measured.opened_files))
+        table = getattr(measured.source, "boundary_table", None)       # a database source holds the transformer itself
+        if table is not None:
+            self._trafo = _naive(table())
+        else:
+            rel = cfg["layout"].get("boundary_file")
+            if not rel:
+                raise ValueError("raw_stream needs the transformer meter: the dataset config declares no "
+                                 "layout.boundary_file")
+            self._trafo = _naive(read_timed_csv(Path(measured.root) / rel, cfg, measured.opened_files))
         self._houses: dict[str, pd.DataFrame] = {}
         self._refs: dict[str, pd.DataFrame] = {}
         self.report: list[str] = []
@@ -104,6 +109,10 @@ class RawStreamSource:
         """The house's reference readings on the window's own timestamps (a missing step is NaN, never shifted)."""
         if node not in self._refs:
             cfg = self.measured.cfg
+            refs = getattr(self.measured.source, "references", None)    # a database source holds them in its readings
+            if refs is not None:
+                self._refs[node] = _naive(refs(node))
+                return align_transformer(window, self._refs[node])
             rel = cfg["layout"].get("references_dir")
             if not rel:
                 raise ValueError("this detector needs reference readings: the dataset config declares no "

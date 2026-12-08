@@ -1,0 +1,540 @@
+"""The jury testbed: the v4 houses reduced to what a jury needs to see, with a catalogue of eight scenarios (easy,
+medium, hard), a truth key kept apart from the readings, and a manifest that hashes all of it.
+
+What it covers. ONLY the v4 TEST blocks (3, 9, 16, 22: data the detector never trained on) plus the 28 days of history
+before each (the checks and the detector read that much to judge a step: causality). Rows are the v4 measured rows,
+untouched, except where a scenario v4 does not hold is injected into a COPY (never the clean calibration slice, which
+is v4's own clean folder). Every injection is recorded in the truth.
+
+The scenarios are CHOSEN from the v4 events by their own measured difficulty (the ML owner's `events.csv` gives each
+event a difficulty, an amplitude and a signal-to-noise estimate; without that file the amplitude is read from the
+event's parameters, which gives the same picks). What the jury may know (id, tier, house, a symptom-level title and
+description) is the PUBLIC catalogue; what only the inspection service may know (the window, expected family and cause,
+expected actions, the evidence the value is computed from) is the truth.
+
+Pure pandas: nothing here touches a database. `scripts/db/load_testbed.py` loads the result, `data/sources.py`
+(`PostgresSource`) serves it.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+DATASET = "testbed"
+SEED = 1405
+STEP = pd.Timedelta(minutes=15)
+HISTORY_DAYS = 28                      # the detector's MIN_HISTORY_STEPS (configs/detector_runtime.yaml history_steps)
+LEAD_STEPS = 8                         # a stream started at a scenario begins this many steps (2 h) before its window
+TIERS = ("easy", "medium", "hard")
+INJECTED_ID0 = 10_000                  # event ids of injected events (v4's go to 999)
+
+# the 22 meter channels, in inject_lib's order (inject_lib.METER_CH; 16_build_testbed.py checks they agree)
+PH = ("1", "2", "3")
+METER_CHANNELS = tuple([f"U_{k}" for k in PH] + [f"I_{k}" for k in PH] + [f"P_{k}" for k in PH] + [f"Q_{k}" for k in PH]
+                       + [f"S_{k}" for k in PH] + [f"PF_{k}" for k in PH] + ["P_TOT", "Q_TOT", "S_TOT", "PF_TOT"])
+SCALED_CHANNELS = tuple(c for c in METER_CHANNELS if c[0] in "IPQS" and not c.startswith("PF"))   # not U, not PF
+REFERENCE_COLUMNS = ("check_meter_energy_kwh", "irradiance_w_m2", "module_temp_c")
+TEXT_COLUMNS = ("transfer_switch_status", "inverter_status")
+
+# the actions a scenario may expect (configs/actions.yaml names them; the action logic is another workstream)
+ACTION_IDS = frozenset({"dispatch_crew", "notify_customers", "billing_review", "security_check", "relief_plan",
+                        "remote_meter_restart", "request_inspection", "flag_sample", "quarantine_channel",
+                        "advisory_estimate", "recalibrate_meter", "none_with_reason"})
+PHYSICAL, MEASUREMENT, NORMAL = "physical_event", "measurement_problem", "normal"
+
+# What the HTTP catalogue may carry. A whitelist, so a key added to a scenario can never leak by accident.
+PUBLIC_KEYS = ("id", "tier", "house", "title", "description")
+# What it may never carry (the truth); the tests assert none of these appears in any public payload.
+TRUTH_KEYS = frozenset({"window", "window_start", "window_end", "expected_family", "expected_cause",
+                        "expected_action_ids", "expected_actions", "value_drivers", "event_ids", "labels", "label",
+                        "family", "primary_scenario", "houses", "notes", "composition"})
+
+
+class BedError(ValueError):
+    """The v4 data cannot yield the testbed as specified: building refuses, naming what is missing."""
+
+
+# ------------------------------------------------------------------------------------------------------ event tables
+def read_events(v4: Path, ml_events: Path | None = None) -> pd.DataFrame:
+    """Every v4 event, faults and hard negatives, one row per event: event_id, kind, label, category, houses (list),
+    start, end (naive local time, end exclusive), block, split, params (dict), mimics and the ML owner's difficulty,
+    snr_est and amplitude (NaN / 'unknown' where the delivery does not carry them)."""
+    lab = Path(v4) / "2_labels"
+    ev = pd.read_csv(lab / "anomaly_events.csv", parse_dates=["start", "end"]).assign(kind="fault", mimics="")
+    hn = pd.read_csv(lab / "hard_negatives.csv", parse_dates=["start", "end"]).assign(kind="hard_negative")
+    cols = ["event_id", "kind", "label", "category", "houses", "start", "end", "duration_h", "split", "block", "params",
+            "mimics"]
+    out = pd.concat([ev[cols], hn[cols + ["difficulty", "snr_est", "amplitude"]]], ignore_index=True)
+    out["houses"] = out["houses"].astype(str).str.split(";")
+    out["params"] = out["params"].apply(lambda s: json.loads(s) if isinstance(s, str) else {})
+    if ml_events is not None and Path(ml_events).exists():
+        ml = pd.read_csv(ml_events)[["event_id", "difficulty", "snr_est", "amplitude"]].set_index("event_id")
+        for c in ("difficulty", "snr_est", "amplitude"):
+            out[c] = out[c].where(out[c].notna(), out["event_id"].map(ml[c]))
+    for c in ("snr_est", "amplitude"):
+        if c not in out:
+            out[c] = np.nan
+    if "difficulty" not in out:
+        out["difficulty"] = None
+    out["difficulty"] = out["difficulty"].fillna("unknown")
+    out["amplitude"] = [r.amplitude if pd.notna(r.amplitude) else _param_amplitude(r.label, r.params)
+                        for r in out.itertuples()]
+    return out.sort_values(["start", "event_id"]).reset_index(drop=True)
+
+
+def _param_amplitude(label: str, p: dict) -> float:
+    """The size of an event's effect from its own parameters, where the ML owner's measured amplitude is absent."""
+    if label in ("falsified_under_report", "meter_bias_current"):
+        return abs(1.0 - float(p.get("gain", p.get("factor", 1.0))))
+    if label == "meter_drift":
+        return abs(float(p.get("final_gain_error", 0.0)))
+    if label == "transformer_overload":
+        return abs(float(p.get("target_loading", 100.0)) - 100.0) / 100.0
+    if label in ("pv_partial_shading", "hn_cloud_passage"):
+        return float(p.get("loss", 0.0))
+    return float("nan")
+
+
+def held_out_blocks(v4: Path) -> pd.DataFrame:
+    """block, start, end (the last step, inclusive) of the v4 TEST blocks, from v4's split calendar."""
+    cal = pd.read_csv(Path(v4) / "2_labels" / "split_calendar.csv", parse_dates=["start", "end"])
+    cal = cal[cal["split"] == "test"].sort_values("start").reset_index(drop=True)
+    if cal.empty:
+        raise BedError("split_calendar.csv has no test block")
+    return cal[["block", "start", "end"]]
+
+
+def segments(blocks: pd.DataFrame) -> list[dict]:
+    """The spans the testbed holds: each test block with its 28 days of history before it (naive local time, `to`
+    inclusive). The history of one block may not run into the previous block's span."""
+    segs = [{"block": int(r.block), "from": r.start - pd.Timedelta(days=HISTORY_DAYS), "test_from": r.start,
+             "to": r.end} for r in blocks.itertuples()]
+    for a, b in zip(segs, segs[1:]):
+        if b["from"] <= a["to"]:
+            raise BedError(f"block {b['block']}'s history overlaps block {a['block']}")
+    return segs
+
+
+def _in_segments(ts: pd.Series | pd.DatetimeIndex, segs: list[dict]) -> np.ndarray:
+    t = pd.DatetimeIndex(ts)
+    m = np.zeros(len(t), bool)
+    for s in segs:
+        m |= (t >= s["from"]) & (t <= s["to"])
+    return m
+
+
+# ---------------------------------------------------------------------------------------------------- the readings
+def read_house(v4: Path, house: str) -> pd.DataFrame:
+    """One house's measured readings joined with its reference readings (check meter, roof sensor), as
+    CsvPerNodeSource serves them, indexed by naive local time."""
+    base = Path(v4)
+    raw = pd.read_csv(base / "1_data_with_anomalies" / "houses" / f"{house}.csv", parse_dates=["timestamp"])
+    ref = pd.read_csv(base / "references" / f"{house}.csv", parse_dates=["timestamp"])
+    out = raw.set_index("timestamp").join(ref.set_index("timestamp"), how="left")
+    return out
+
+
+def replay_rows(frame: pd.DataFrame, start: pd.Timestamp, end: pd.Timestamp, *, lag_steps: int, scale: float,
+                chain_noise: float, seed: int) -> pd.DataFrame:
+    """A COPY of `frame` in which the meter channels of [start, end) re-send what the meter recorded `lag_steps`
+    earlier (a falsified replay: inject_lib's `src[t] = src[t - lag]`), current and power channels scaled by `scale` and
+    a small multiplicative chain noise; voltage and power factor are re-sent as they were. The check meter and every
+    other instrument are NOT touched: they still read the truth."""
+    out = frame.copy()
+    rows = out.index[(out.index >= start) & (out.index < end)]
+    if not len(rows):
+        raise BedError(f"no rows in the replay window {start}..{end}")
+    src_t = rows - lag_steps * STEP
+    missing = [t for t in src_t if t not in out.index]
+    if missing:
+        raise BedError(f"the replay needs readings {lag_steps} steps before {start}, which the testbed lacks")
+    src = frame.loc[src_t, list(METER_CHANNELS)].to_numpy(float).copy()
+    rng = np.random.default_rng(seed)
+    f = scale * (1.0 + rng.normal(0.0, chain_noise, len(rows)))
+    scaled = [METER_CHANNELS.index(c) for c in SCALED_CHANNELS]
+    src[:, scaled] = src[:, scaled] * f[:, None]
+    out.loc[rows, list(METER_CHANNELS)] = src
+    return out
+
+
+# ------------------------------------------------------------------------------------------- scenario definitions
+@dataclass
+class Spec:
+    """The words and expectations of one scenario; the house, the window and the evidence come from the data."""
+    id: str
+    tier: str
+    title: str
+    description: str                   # symptom level: what the jury sees, never the answer
+    family: str
+    cause: str
+    actions: list[str]
+    drivers: list[str]
+
+
+SPECS = [
+    Spec("S1", "easy", "Easy: two houses on one branch lose their supply",
+         "Two grid-only houses on the same branch of the feeder drop to no consumption and no voltage for about an "
+         "hour and a half, then come back together. Both have a second (check) meter.",
+         PHYSICAL, "outage", ["dispatch_crew", "notify_customers"], ["affected_houses", "duration_h"]),
+    Spec("S2", "easy", "Easy: a solar house's meter repeats the same reading",
+         "The meter of a house with solar panels and a battery reports exactly the same numbers for a couple of hours "
+         "in the middle of the day, while its check meter keeps moving.",
+         MEASUREMENT, "frozen_or_dropout", ["remote_meter_restart"], ["remote_check_closed_alone", "truck_roll_avoided"]),
+    Spec("S3", "medium", "Medium: a house reads lower than its check meter for days",
+         "A grid-only house reports noticeably less consumption than its check meter, steadily, for more than a day "
+         "and a half. Nothing else on its branch is unusual.",
+         MEASUREMENT, "falsified_reporting", ["billing_review", "security_check", "request_inspection"],
+         ["kwh_gap", "duration_h"]),
+    Spec("S4", "medium", "Medium: the feeder transformer runs hot in the evening",
+         "In the evening peak the transformer's loading climbs to its limit for a few hours, with every house on the "
+         "feeder drawing a little more than usual. No single house stands out.",
+         PHYSICAL, "transformer_overload", ["relief_plan"], ["overload_hours", "feeder_houses"]),
+    Spec("S5", "medium", "Medium: a grid-only house's readings creep away over days",
+         "A grid-only house's readings drift slowly away from its check meter over several days; each step looks "
+         "plausible on its own.",
+         MEASUREMENT, "sensor_drift", ["recalibrate_meter", "advisory_estimate", "quarantine_channel"],
+         ["meter_error_pct", "kwh_gap", "duration_h"]),
+    Spec("S6", "hard", "Hard: solar output dips on several roofs, one roof stays low",
+         "Solar output falls on all neighbouring solar houses for an hour in the morning (the roof sensor reads low "
+         "too), while one house's output had been persistently low the day before.",
+         PHYSICAL, "pv_underperformance", ["none_with_reason", "request_inspection"],
+         ["truck_roll_avoided", "houses_with_cloud_dip"]),
+    Spec("S7", "hard", "Hard: a house goes silent for hours",
+         "A house stops reporting for several hours around noon, while its check meter shows it was consuming "
+         "heavily the whole time, then it resumes.",
+         NORMAL, "normal", ["none_with_reason"], ["truck_roll_avoided", "customer_notifications_avoided"]),
+    Spec("S8", "hard", "Hard: a house on holiday looks lived in",
+         "A house whose family is away shows the same daily pattern as the week before, while its check meter reads "
+         "the low standby of an empty home.",
+         MEASUREMENT, "delay_or_replay", ["security_check", "quarantine_channel", "billing_review"],
+         ["kwh_gap", "duration_h"]),
+]
+for _s in SPECS:
+    assert _s.tier in TIERS and set(_s.actions) <= ACTION_IDS, _s.id
+
+
+# ----------------------------------------------------------------------------------------------------- selection
+def _overlaps(a0, a1, b0, b1) -> bool:
+    return a0 < b1 and b0 < a1
+
+
+def _busy(ev: pd.DataFrame, house: str, start, end, pad: pd.Timedelta, skip: set[int]) -> bool:
+    """True when another FAULT event touches `house` within `pad` of [start, end)."""
+    hit = ev[(ev["kind"] == "fault") & ~ev["event_id"].isin(skip) & ev["houses"].apply(lambda h: house in h)]
+    return bool(any(_overlaps(r.start - pad, r.end + pad, start, end) for r in hit.itertuples()))
+
+
+def _pick(df: pd.DataFrame, by: str, ascending: bool, what: str) -> pd.Series:
+    if df.empty:
+        raise BedError(f"the v4 test blocks hold no event for {what}")
+    return df.sort_values([by, "event_id"], ascending=[ascending, True]).iloc[0]
+
+
+def select_scenarios(ev: pd.DataFrame, type_a: set[str], blocks: list[int]) -> dict[str, dict]:
+    """Per scenario: the chosen event(s) and house(s). Rules (all deterministic, ties by event id):
+    S1  an outage on grid-only houses only (2 or more), the longest, no other fault on them within 3 h;
+    S2  a frozen meter on a PV house, the longest;
+    S3  falsified under-report of 24 h or more on a grid-only house, the smallest effect (medium, not obvious);
+    S4  a transformer overload, the smallest effect;
+    S5  a meter drift on a grid-only house, the smallest effect;
+    S6  a pv_partial_shading and a cloud passage (hard negative) in one block, the cloud after the shading, the pair
+        closest in time; the neighbour is the next PV house the cloud also reaches;
+    S7  a comms-maintenance hard negative of 4 to 12 h on a house with no fault within 24 h, the longest;
+    S8  a holiday absence of 48 h or more on a house with no fault inside, the shortest (a falsified replay is injected
+        on its second day)."""
+    t = ev[ev["block"].isin(blocks)]
+    faults, hns = t[t["kind"] == "fault"], t[t["kind"] == "hard_negative"]
+    h3, h24 = pd.Timedelta(hours=3), pd.Timedelta(hours=24)
+    pick: dict[str, dict] = {}
+
+    c = faults[(faults["label"] == "localized_grid_outage") & faults["houses"].apply(lambda h: len(h) >= 2 and not set(h) & type_a)]
+    c = c[[not any(_busy(ev, h, r.start, r.end, h3, {r.event_id}) for h in r.houses) for r in c.itertuples()]]
+    r = _pick(c, "duration_h", False, "S1")
+    pick["S1"] = {"events": [int(r.event_id)], "house": sorted(r.houses)[0], "houses": sorted(r.houses)}
+
+    c = faults[(faults["label"] == "meter_frozen") & faults["houses"].apply(lambda h: h[0] in type_a)]
+    r = _pick(c, "duration_h", False, "S2")
+    pick["S2"] = {"events": [int(r.event_id)], "house": r.houses[0], "houses": list(r.houses)}
+
+    c = faults[(faults["label"] == "falsified_under_report") & (faults["duration_h"] >= 24)
+               & faults["houses"].apply(lambda h: h[0] not in type_a)]
+    r = _pick(c, "amplitude", True, "S3")
+    pick["S3"] = {"events": [int(r.event_id)], "house": r.houses[0], "houses": list(r.houses)}
+
+    r = _pick(faults[faults["label"] == "transformer_overload"], "amplitude", True, "S4")
+    pick["S4"] = {"events": [int(r.event_id)], "house": None, "houses": []}
+
+    c = faults[(faults["label"] == "meter_drift") & faults["houses"].apply(lambda h: h[0] not in type_a)]
+    r = _pick(c, "amplitude", True, "S5")
+    pick["S5"] = {"events": [int(r.event_id)], "house": r.houses[0], "houses": list(r.houses)}
+
+    pairs = []
+    for s in faults[faults["label"] == "pv_partial_shading"].itertuples():
+        for cl in hns[(hns["label"] == "hn_cloud_passage") & (hns["block"] == s.block)].itertuples():
+            if cl.start >= s.end and s.houses[0] in cl.houses:
+                pairs.append({"event_id": s.event_id, "gap": (cl.start - s.end) / pd.Timedelta(hours=1),
+                              "shading": s, "cloud": cl})
+    if not pairs:
+        raise BedError("the v4 test blocks hold no cloud passage after a shading event in the same block (S6)")
+    best = sorted(pairs, key=lambda p: (p["gap"], p["event_id"]))[0]
+    sh, cl = best["shading"], best["cloud"]
+    pv = sorted(set(cl.houses) & type_a)
+    after = [h for h in pv if h > sh.houses[0]] or [h for h in pv if h != sh.houses[0]] or [sh.houses[0]]
+    nb = after[0]
+    pick["S6"] = {"events": [int(sh.event_id), int(cl.event_id)], "house": sh.houses[0],
+                  "houses": [sh.houses[0], nb], "gap_h": float(best["gap"]), "cloud_houses": sorted(cl.houses)}
+
+    c = hns[(hns["label"] == "hn_comms_maintenance") & (hns["duration_h"] >= 4) & (hns["duration_h"] < 12)]
+    c = c[[not _busy(ev, r.houses[0], r.start, r.end, h24, set()) for r in c.itertuples()]]
+    r = _pick(c, "duration_h", False, "S7")
+    pick["S7"] = {"events": [int(r.event_id)], "house": r.houses[0], "houses": list(r.houses)}
+
+    c = hns[(hns["label"] == "hn_holiday_absence") & (hns["duration_h"] >= 48)]
+    c = c[[not _busy(ev, r.houses[0], r.start, r.end, pd.Timedelta(0), set()) for r in c.itertuples()]]
+    r = _pick(c, "duration_h", True, "S8")
+    pick["S8"] = {"events": [int(r.event_id)], "house": r.houses[0], "houses": list(r.houses)}
+    return pick
+
+
+# --------------------------------------------------------------------------------------------------------- build
+@dataclass
+class JuryBed:
+    readings: pd.DataFrame             # house_id, ts (tz-aware), then the wide columns
+    boundary: pd.DataFrame             # ts (tz-aware), the transformer meter's columns
+    houses: pd.DataFrame               # house_id, type (A | B), tier, primary_scenario
+    scenarios: list[dict]              # truth: everything about each scenario
+    events: pd.DataFrame               # truth: every event overlapping the testbed, one row per (event, house)
+    manifest: dict = field(default_factory=dict)
+
+    def public_catalogue(self) -> list[dict]:
+        return public_catalogue(self.scenarios)
+
+
+def public_catalogue(scenarios: list[dict]) -> list[dict]:
+    """What may leave the truth side: the whitelist of PUBLIC_KEYS, plus `stream_start`, which the replay service needs
+    to start a stream a few steps before a scenario and its HTTP endpoint drops again."""
+    return [{**{k: s.get(k) for k in PUBLIC_KEYS}, "stream_start": s["stream_start"]} for s in scenarios]
+
+
+def _iso(t: pd.Timestamp, tz: str) -> str:
+    return pd.Timestamp(t).tz_localize(tz).isoformat()
+
+
+def build(v4: Path, *, tz: str = "Africa/Tunis", ml_events: Path | None = None, seed: int = SEED) -> JuryBed:
+    """Build the testbed from a v4 folder (layout of services/data/v4). Deterministic: the same inputs and seed give the
+    same `manifest['content_hash']`."""
+    v4 = Path(v4)
+    ev = read_events(v4, ml_events)
+    blk = held_out_blocks(v4)
+    segs = segments(blk)
+    inv = pd.read_csv(v4 / "house_inventory.csv")
+    houses = sorted(inv["house_id"])
+    type_a = {str(r.house_id) for r in inv.itertuples() if bool(r.has_pv)}
+    pick = select_scenarios(ev, type_a, [int(b) for b in blk["block"]])
+
+    frames = {h: read_house(v4, h) for h in houses}
+    inj: list[dict] = []
+
+    # S8: a falsified replay of the week before, on the second day of the holiday (a copy; the check meter still tells)
+    hol = ev[ev["event_id"] == pick["S8"]["events"][0]].iloc[0]
+    h8 = pick["S8"]["house"]
+    r_start, r_end = hol.start + pd.Timedelta(hours=24), hol.end
+    frames[h8] = replay_rows(frames[h8], r_start, r_end, lag_steps=672, scale=1.0, chain_noise=0.004, seed=seed)
+    inj.append({"event_id": INJECTED_ID0, "kind": "fault", "label": "falsified_replay", "category": "data_manipulation",
+                "houses": [h8], "start": r_start, "end": r_end, "block": int(hol.block), "split": "test",
+                "params": {"lag_steps": 672, "scale": 1.0, "chain_noise": 0.004, "seed": seed, "injected_by": "testbed"},
+                "mimics": "", "difficulty": "injected", "snr_est": np.nan, "amplitude": 0.0, "duration_h": (r_end - r_start) / pd.Timedelta(hours=1)})
+    pick["S8"]["events"].append(INJECTED_ID0)
+    ev_all = pd.concat([ev, pd.DataFrame(inj)], ignore_index=True)
+
+    parts = []
+    for h in houses:
+        f = frames[h]
+        f = f[_in_segments(f.index, segs)]
+        parts.append(f.assign(house_id=h))
+    wide = pd.concat(parts)
+    wide.index.name = "ts"
+    value_cols = []
+    for h in houses:
+        value_cols += [c for c in frames[h].columns if c not in value_cols]
+    wide = wide.reset_index()[["house_id", "ts", *value_cols]].sort_values(["house_id", "ts"]).reset_index(drop=True)
+    wide["ts"] = pd.DatetimeIndex(wide["ts"]).tz_localize(tz)
+
+    tr = pd.read_csv(v4 / "1_data_with_anomalies" / "transformer.csv", parse_dates=["timestamp"])
+    tr = tr[_in_segments(tr["timestamp"], segs)].rename(columns={"timestamp": "ts"}).reset_index(drop=True)
+    tr["ts"] = pd.DatetimeIndex(tr["ts"]).tz_localize(tz)
+
+    scenarios = _scenarios(ev_all, pick, wide, tr, type_a, tz)
+    house_tbl = _houses(houses, type_a, scenarios)
+    truth = _truth_events(ev_all, scenarios, segs, tz)
+    tb = JuryBed(wide, tr, house_tbl, scenarios, truth)
+    tb.manifest = _manifest(tb, segs, houses, seed, tz)
+    return tb
+
+
+def _evidence(sid: str, p: dict, ev: pd.DataFrame, wide: pd.DataFrame, tr: pd.DataFrame, window: tuple, tz: str) -> dict:
+    """The MEASURED quantities a scenario's value is computed from (no money: configs/value.yaml owns the prices)."""
+    a, b = (pd.Timestamp(x).tz_localize(tz) for x in window)
+    dur = (b - a) / pd.Timedelta(hours=1)
+    out: dict = {"duration_h": round(dur, 2)}
+
+    def gap(house: str, lo=a, hi=b) -> float:
+        w = wide[(wide["house_id"] == house) & (wide["ts"] >= lo) & (wide["ts"] < hi)]
+        main = (w["P_TOT"] * 0.25 / 1000.0).sum(min_count=1)
+        return round(float(w["check_meter_energy_kwh"].sum() - (0.0 if pd.isna(main) else main)), 2)
+
+    if sid == "S1":
+        out["affected_houses"] = p["houses"]
+    elif sid == "S2":
+        out["remote_check_closed_alone"] = True
+        out["truck_roll_avoided"] = 1
+    elif sid in ("S3", "S5", "S8"):
+        lo, hi = a, b
+        if sid == "S8":                       # the replayed day only
+            inj = ev[ev["event_id"] == INJECTED_ID0].iloc[0]
+            lo, hi = (pd.Timestamp(inj.start).tz_localize(tz), pd.Timestamp(inj.end).tz_localize(tz))
+            out["replay_duration_h"] = round((hi - lo) / pd.Timedelta(hours=1), 2)
+        g = gap(p["house"], lo, hi)          # check meter minus the house's own meter: positive = the meter reads low
+        out["kwh_gap"] = abs(g)
+        out["meter_reads"] = "below_check_meter" if g > 0 else "above_check_meter"
+        if sid == "S5":
+            out["meter_error_pct"] = round(100 * float(ev[ev["event_id"] == p["events"][0]].iloc[0].params["final_gain_error"]), 2)
+    elif sid == "S4":
+        t = tr[(tr["ts"] >= a) & (tr["ts"] < b)]
+        out["overload_hours"] = round(float((t["transformer_loading_percent"] >= 100.0).sum()) * 0.25, 2)
+        out["peak_loading_percent"] = round(float(t["transformer_loading_percent"].max()), 1)
+        out["feeder_houses"] = int(wide["house_id"].nunique())
+    elif sid == "S6":
+        out["houses_with_cloud_dip"] = len(p["cloud_houses"])
+        out["truck_roll_avoided"] = len(p["cloud_houses"]) - 1        # every cloud-dipped roof but the truly shaded one
+        out["gap_between_shading_and_cloud_h"] = round(p["gap_h"], 2)
+    elif sid == "S7":
+        out["truck_roll_avoided"] = 1
+        out["customer_notifications_avoided"] = 1
+        out["unreported_kwh_per_check_meter"] = gap(p["house"])
+    return out
+
+
+def _scenarios(ev: pd.DataFrame, pick: dict, wide: pd.DataFrame, tr: pd.DataFrame, type_a: set[str], tz: str) -> list[dict]:
+    out = []
+    by_id = ev.set_index("event_id")
+    for spec in SPECS:
+        p = pick[spec.id]
+        rows = [by_id.loc[e] for e in p["events"]]
+        if spec.id == "S6":                   # the window: the shading's last 12 h up to an hour after the cloud
+            sh, cl = rows
+            a, b = sh.end - pd.Timedelta(hours=12), cl.end + pd.Timedelta(hours=1)
+        else:                                 # the event itself (S8: the holiday, the replay is inside it)
+            a, b = rows[0].start, rows[0].end
+        window = (a, b)
+        out.append({
+            "id": spec.id, "tier": spec.tier, "house": p["house"], "houses": p["houses"],
+            "title": spec.title, "description": spec.description,
+            "window": {"start": _iso(a, tz), "end": _iso(b, tz)},
+            "stream_start": _iso(a - LEAD_STEPS * STEP, tz),
+            "expected_family": spec.family, "expected_cause": spec.cause,
+            "expected_action_ids": list(spec.actions),
+            "value_drivers": {"evidence": list(spec.drivers), **_evidence(spec.id, p, ev, wide, tr, window, tz)},
+            "event_ids": [int(e) for e in p["events"]],
+            "composition": ("the v4 events are in sequence (the cloud follows the shading by "
+                            f"{p['gap_h']:.1f} h): v4 holds no pair at the same time and a physical shading cannot be "
+                            "injected without v4's physical baseline" if spec.id == "S6" else
+                            "a falsified replay injected into a copy, inside the v4 holiday absence"
+                            if spec.id == "S8" else "v4 event, unchanged"),
+        })
+        assert set(out[-1]["expected_action_ids"]) <= ACTION_IDS
+    return out
+
+
+def _houses(houses: list[str], type_a: set[str], scenarios: list[dict]) -> pd.DataFrame:
+    rank = {t: i for i, t in enumerate(TIERS)}
+    best: dict[str, tuple[int, str]] = {}
+    for s in scenarios:
+        for h in s["houses"]:
+            if h not in best or rank[s["tier"]] > best[h][0]:
+                best[h] = (rank[s["tier"]], s["id"])
+    rows = []
+    for h in houses:
+        tier, sid = (TIERS[best[h][0]], best[h][1]) if h in best else ("control", None)
+        rows.append({"house_id": h, "type": "A" if h in type_a else "B", "tier": tier, "primary_scenario": sid})
+    return pd.DataFrame(rows)
+
+
+def _truth_events(ev: pd.DataFrame, scenarios: list[dict], segs: list[dict], tz: str) -> pd.DataFrame:
+    sc_of = {e: s["id"] for s in scenarios for e in s["event_ids"]}
+    rows = []
+    for r in ev.itertuples():
+        seg = next((s for s in segs if _overlaps(r.start, r.end, s["from"], s["to"] + STEP)), None)
+        if seg is None:
+            continue
+        family = NORMAL if r.kind == "hard_negative" else (
+            PHYSICAL if r.category in ("real_grid_event", "real_equipment_event") else MEASUREMENT)
+        for h in r.houses:
+            rows.append({"event_id": int(r.event_id), "house_id": h, "kind": r.kind, "label": r.label,
+                         "category": r.category, "family": family,
+                         "start_ts": pd.Timestamp(r.start).tz_localize(tz), "end_ts": pd.Timestamp(r.end).tz_localize(tz),
+                         "block": int(r.block), "in_history": bool(r.start < seg["test_from"]),
+                         "scenario_id": sc_of.get(int(r.event_id)),
+                         "injected": int(r.event_id) >= INJECTED_ID0, "difficulty": r.difficulty,
+                         "snr_est": None if pd.isna(r.snr_est) else float(r.snr_est),
+                         "amplitude": None if pd.isna(r.amplitude) else float(r.amplitude),
+                         "mimics": r.mimics or None, "params": json.dumps(r.params, sort_keys=True)})
+    return pd.DataFrame(rows).sort_values(["start_ts", "event_id", "house_id"]).reset_index(drop=True)
+
+
+def _digest(*parts) -> str:
+    h = hashlib.sha256()
+    for p in parts:
+        if isinstance(p, pd.DataFrame):
+            h.update(",".join(map(str, p.columns)).encode())
+            h.update(pd.util.hash_pandas_object(p, index=False).to_numpy().tobytes())
+        else:
+            h.update(json.dumps(p, sort_keys=True, default=str).encode())
+    return h.hexdigest()
+
+
+def _manifest(tb: JuryBed, segs: list[dict], houses: list[str], seed: int, tz: str) -> dict:
+    n = tb.readings.groupby("house_id").size()
+    return {
+        "dataset": DATASET, "houses": houses, "steps_per_house": int(n.iloc[0]), "rows": int(len(tb.readings)),
+        "step_minutes": 15, "seed": seed, "timezone": tz, "history_days": HISTORY_DAYS,
+        "segments": [{"block": s["block"], "from": _iso(s["from"], tz), "test_from": _iso(s["test_from"], tz),
+                      "to": _iso(s["to"] + STEP, tz)} for s in segs],
+        "catalogue": tb.public_catalogue(),
+        "content_hash": _digest(tb.readings, tb.boundary, tb.houses, tb.events,
+                                tb.scenarios, seed),
+    }
+
+
+# ------------------------------------------------------------------------------------------------------- files
+def write(tb: JuryBed, out: Path) -> Path:
+    """Write the testbed as files (parquet + json) for `load_testbed.py`; returns the folder."""
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    tb.readings.to_parquet(out / "readings.parquet", index=False)
+    tb.boundary.to_parquet(out / "boundary.parquet", index=False)
+    tb.houses.to_csv(out / "houses.csv", index=False)
+    tb.events.to_parquet(out / "events.parquet", index=False)
+    (out / "scenarios.json").write_text(json.dumps(tb.scenarios, indent=1), encoding="utf-8")
+    (out / "manifest.json").write_text(json.dumps({**tb.manifest, "created_at": pd.Timestamp.now("UTC").isoformat()},
+                                                  indent=1), encoding="utf-8")
+    return out
+
+
+def read(folder: Path) -> JuryBed:
+    folder = Path(folder)
+    man = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    return JuryBed(pd.read_parquet(folder / "readings.parquet"), pd.read_parquet(folder / "boundary.parquet"),
+                   pd.read_csv(folder / "houses.csv").astype({"primary_scenario": "object"}),
+                   json.loads((folder / "scenarios.json").read_text(encoding="utf-8")),
+                   pd.read_parquet(folder / "events.parquet"), man)
+
+
+__all__ = ["ACTION_IDS", "DATASET", "METER_CHANNELS", "PUBLIC_KEYS", "SEED", "SPECS", "TRUTH_KEYS", "JuryBed",
+           "BedError", "build", "public_catalogue", "read", "read_events", "replay_rows", "segments",
+           "select_scenarios", "held_out_blocks", "write"]

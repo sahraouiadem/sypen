@@ -1,10 +1,18 @@
 # EnergyMind: start the whole platform in one step.
-#   powershell -ExecutionPolicy Bypass -File scripts\up.ps1 [-DatasetDir C:\path\to\dtstfinal\data] [-CleanDir C:\path\to\Cleandt\_baseline_measured_with_battery]
+#   powershell -ExecutionPolicy Bypass -File scripts\up.ps1 [-DatasetDir C:\path\to\dtstfinal\data] [-CleanDir C:\path\to\Cleandt\_baseline_measured_with_battery] [-Dataset v4|testbed]
+#
+# -Dataset testbed (or EM_DATASET=testbed): the jury testbed, easy / medium / hard houses cut from v4's test blocks and
+# stored in the Docker PostgreSQL (schemas testbed, testbed_truth). It builds the testbed from v4 (16_build_testbed.py),
+# loads it (scripts\db\load_testbed.py, idempotent: a changed build replaces it), learns the calibration on v4's CLEAN
+# view as for v4 (the testbed has 168 days and carries the scenarios' faults: never a place to learn tolerances) and starts
+# the stack on configs/dataset_testbed.yaml. The two database roles' passwords (EM_APP_DB_PASSWORD for every service,
+# EM_INSPECTOR_DB_PASSWORD for the inspection service, the only reader of the truth) are generated into .env once.
 #
 # Needs Python 3.14 and Docker Desktop running. Asks for your Groq API key once (stored in .env, never printed).
 # First run: installs the packages, lays the v4 dataset out in services\data\v4 and learns this site's calibration
 # (about 10 minutes); later runs start in about a minute. Opens http://127.0.0.1:8000/platform when it is ready.
-param([string]$DatasetDir = $env:EM_V4_DATASET, [string]$CleanDir = $env:EM_V4_CLEAN)
+param([string]$DatasetDir = $env:EM_V4_DATASET, [string]$CleanDir = $env:EM_V4_CLEAN,
+      [ValidateSet("v4", "testbed")][string]$Dataset = $(if ($env:EM_DATASET) { $env:EM_DATASET } else { "v4" }))
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Push-Location $root
@@ -35,6 +43,11 @@ try {
         }
     }
 
+    if ($Dataset -eq "testbed") {
+        & $py (Join-Path $root "scripts\db\load_testbed.py") --ensure-passwords
+        if ($LASTEXITCODE -ne 0) { throw "generating the testbed database passwords failed (see above)" }
+    }
+
     # the dataset (git-ignored): laid out once from the teammate's v4 folders (dtstfinal\data and Cleandt)
     if (-not (Test-Path "services\data\v4\house_inventory.csv")) {
         if (-not $DatasetDir) { $DatasetDir = Read-Host "3/6 path to the v4 data folder (dtstfinal\data)" }
@@ -47,24 +60,51 @@ try {
         } finally { Pop-Location }
     } else { Write-Host "3/6 dataset: in services\data\v4" }
 
-    # this site's calibration (git-ignored): learned once on the clean history
-    if (-not (Test-Path "services\data\work\calibration-v4\laws.json")) {
-        Write-Host "4/6 learning this site's law tolerances and check thresholds on clean data (about 10 minutes, once)"
-        Push-Location services
-        try {
-            $env:EMS_DATASET_CONFIG = "configs/dataset_v4_clean.yaml"
-            & $py -m energymind_services.lawdata.calibrate --from 2018-01-01T00:00+01:00 --to 2018-08-07T00:00+01:00 `
-                --out data/work/calibration-v4/laws.json
-            if ($LASTEXITCODE -ne 0) { throw "learning the law tolerances failed (see above)" }
-            & $py -m energymind_services.feeder.calibrate
-            if ($LASTEXITCODE -ne 0) { throw "learning the check thresholds failed (see above)" }
-            Remove-Item Env:EMS_DATASET_CONFIG
-        } finally { Pop-Location }
+    # this site's calibration (git-ignored): learned once on the clean history. The testbed learns on the SAME clean view
+    # (v4's 3_clean_data_without_anomalies, never the testbed's own 168 days with the scenarios' faults) into its own
+    # folder; when v4's is already learned that same input is copied instead of learned a second time.
+    if ($Dataset -eq "testbed") { $cal = "calibration-testbed"; $cleanCfg = "configs/dataset_testbed_clean.yaml" }
+    else { $cal = "calibration-v4"; $cleanCfg = "configs/dataset_v4_clean.yaml" }
+    if (-not (Test-Path "services\data\work\$cal\laws.json")) {
+        if (($Dataset -eq "testbed") -and (Test-Path "services\data\work\calibration-v4\laws.json")) {
+            Write-Host "4/6 calibration: copying v4's (same clean view, same learning input)"
+            Copy-Item -Recurse -Force "services\data\work\calibration-v4" "services\data\work\$cal"
+        } else {
+            Write-Host "4/6 learning this site's law tolerances and check thresholds on clean data (about 10 minutes, once)"
+            Push-Location services
+            try {
+                $env:EMS_DATASET_CONFIG = $cleanCfg
+                & $py -m energymind_services.lawdata.calibrate --from 2018-01-01T00:00+01:00 --to 2018-08-07T00:00+01:00 `
+                    --out "data/work/$cal/laws.json"
+                if ($LASTEXITCODE -ne 0) { throw "learning the law tolerances failed (see above)" }
+                & $py -m energymind_services.feeder.calibrate
+                if ($LASTEXITCODE -ne 0) { throw "learning the check thresholds failed (see above)" }
+                Remove-Item Env:EMS_DATASET_CONFIG
+            } finally { Pop-Location }
+        }
     } else { Write-Host "4/6 calibration: learned" }
 
     Write-Host "5/6 starting Neo4j, Qdrant and PostgreSQL"
     docker compose --env-file .env up -d
     if ($LASTEXITCODE -ne 0) { throw "docker compose failed: is Docker Desktop running?" }
+
+    if ($Dataset -eq "testbed") {
+        Write-Host "   building and loading the jury testbed into PostgreSQL"
+        for ($i = 0; $i -lt 60; $i++) {
+            docker compose --env-file .env exec -T postgres pg_isready -U energymind *> $null
+            if ($LASTEXITCODE -eq 0) { break }
+            Start-Sleep -Seconds 2
+        }
+        if ($DatasetDir) { $env:EM_V4_DATASET = $DatasetDir }      # the ML owner's events.csv (difficulty), when we have it
+        & $py (Join-Path $root "detector\training\scripts\16_build_testbed.py")
+        if ($LASTEXITCODE -ne 0) { throw "building the testbed failed (see above)" }
+        & $py (Join-Path $root "scripts\db\load_testbed.py")
+        if ($LASTEXITCODE -ne 0) { throw "loading the testbed failed (see above)" }
+    }
+    # the dataset config the stack serves: data\datasets.py is the one mapping from -Dataset / EM_DATASET to it
+    Push-Location services
+    try { $env:EM_STACK_DATASET_CONFIG = (& $py -m energymind_services.data.datasets $Dataset | Out-String).Trim() } finally { Pop-Location }
+    Write-Host "   dataset: $Dataset ($env:EM_STACK_DATASET_CONFIG)"
 
     Write-Host "6/6 starting the platform (Ctrl+C stops it); the browser opens when it is ready"
     Start-Job -ScriptBlock {

@@ -127,6 +127,21 @@ def source_paths() -> tuple[str, str, str]:
     return lines[0], lines[1], str(ROOT / "results" / "detector" / f"{lines[2]}_test.json")
 
 
+def database_env(role: str) -> dict[str, str]:
+    """The jury testbed's database roles (scripts/db/testbed.sql): EMS_PG_APP_DSN for every service (em_app reads the
+    readings), EMS_PG_INSPECTOR_DSN for the inspection service alone (em_inspector reads the truth). Built from .env's
+    POSTGRES_DSN host/port/database and the role's own generated password; empty when either is not set."""
+    var, pw_var = {"em_app": ("EMS_PG_APP_DSN", "EM_APP_DB_PASSWORD"),
+                   "em_inspector": ("EMS_PG_INSPECTOR_DSN", "EM_INSPECTOR_DB_PASSWORD")}[role]
+    e = {**root_env(), **{k: v for k, v in os.environ.items() if k in ("POSTGRES_DSN", pw_var)}}
+    if not e.get("POSTGRES_DSN") or not e.get(pw_var):
+        return {}
+    u = urllib.parse.urlsplit(e["POSTGRES_DSN"])
+    host = u.hostname or "127.0.0.1"
+    netloc = f"{role}:{urllib.parse.quote(e[pw_var], safe='')}@{host}" + (f":{u.port}" if u.port else "")
+    return {var: urllib.parse.urlunsplit((u.scheme, netloc, u.path, u.query, ""))}
+
+
 def watch_env() -> dict[str, str]:
     """EM_WATCH_ENABLED=1 in the environment of this script turns the agent's watch on; the nodes are the dataset's houses."""
     if os.environ.get("EM_WATCH_ENABLED") != "1":
@@ -139,7 +154,7 @@ def env_for(s: dict[str, str], p: dict[str, int], state: Path) -> dict[str, dict
     base = {k: v for k, v in os.environ.items() if not k.startswith(("EM_", "EMS_"))}
     svc = {**base, "EMS_SCOPE_SECRET": s["SCOPE_SECRET"], "EMS_ADMIN_KEY": s["ADMIN_KEY"],
            # Try it: a visitor's fault is one overlay both the feeder and the detector read (data/overlay.py)
-           "EMS_OVERLAY_DIR": str(state / "overlays")}
+           "EMS_OVERLAY_DIR": str(state / "overlays"), **database_env("em_app")}
     # EM_STACK_DATASET_CONFIG: the services serve another declared source (e.g. configs/dataset_injected.yaml)
     if os.environ.get("EM_STACK_DATASET_CONFIG"):
         svc["EMS_DATASET_CONFIG"] = os.environ["EM_STACK_DATASET_CONFIG"]
@@ -165,8 +180,9 @@ def env_for(s: dict[str, str], p: dict[str, int], state: Path) -> dict[str, dict
         "replay": {**svc, "EMS_STATE_DIR": str(state / "replay"), "EMS_FEEDER_URL": url["feeder"],
                    "EMS_AGENT_URL": url["agent"], "EMS_DETECTOR_KEY": s["DETECTOR_KEY"], "EMS_OPS_KEY": s["OPS_KEY"]},
         # the simulated inspector (design 2026-11-27, 5.5): the only reader of the truth; the agent never calls it
-        "inspection": {**svc, "EMS_AGENT_URL": url["agent"], "EMS_INSPECTOR_KEY": s["INSPECTOR_KEY"],
-                       "EMS_REPLAY_URL": url["replay"]},
+        "inspection": {**{k: v for k, v in svc.items() if k != "EMS_PG_APP_DSN"},     # this one service reads the truth
+                       "EMS_AGENT_URL": url["agent"], "EMS_INSPECTOR_KEY": s["INSPECTOR_KEY"],
+                       "EMS_REPLAY_URL": url["replay"], **database_env("em_inspector")},
         "agent": {**{k: v for k, v in os.environ.items() if not k.startswith("EMS_")},
                   "EM_INSPECTOR_API_KEY": s["INSPECTOR_KEY"], "EM_INSPECTION_URL": url["inspection"],
                   "EM_HMAC_SECRET": s["SCOPE_SECRET"], "EM_DETECTOR_API_KEY": s["DETECTOR_KEY"],

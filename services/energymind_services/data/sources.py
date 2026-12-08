@@ -1,7 +1,8 @@
 """Measured sources: where the houses' readings come from. The dataset config names the format
-(`measured.format`): one CSV per house (the published dataset) or one wide table with a node column (any other source,
-e.g. the ML owner's injected table). Both give `FeederData` the same thing: per node, the dataset's own columns on a
-tz-aware, sorted, regular index. Renaming to contract channels is the registry's job, not the source's.
+(`measured.format`): one CSV per house (the published dataset), one wide table with a node column (any other source,
+e.g. the ML owner's injected table), or PostgreSQL (the jury testbed). All give `FeederData` the same thing: per node,
+the dataset's own columns on a tz-aware, sorted, regular index. Renaming to contract channels is the registry's job, not
+the source's.
 
 Anything that looks like a label, an event or a physical state is refused at the door (`never_read`, rule R10).
 """
@@ -43,12 +44,28 @@ def guard_path(path: Path, cfg: dict) -> None:
             raise GroundTruthRefused(f"{path} matches never_read pattern {pattern!r}")
 
 
+def guard_relation(relation: str, cfg: dict) -> str:
+    """The database's `guard_path`: refuse a relation that holds the truth (rule R10), whatever the config says. A
+    relation is `schema.table`, always qualified (an unqualified name would follow the search path). The floor: anything
+    naming `testbed_truth` or `ground_truth`; then the config's `never_read` patterns, matched on the whole name."""
+    low = str(relation).lower().replace('"', "")
+    if "testbed_truth" in low or "ground_truth" in low:        # R10 floor
+        raise GroundTruthRefused(f"{relation}: the ground-truth relations are never opened by a measurement source")
+    for pattern in cfg.get("never_read") or ():
+        if fnmatch.fnmatchcase(low, pattern.lower()):
+            raise GroundTruthRefused(f"{relation} matches never_read pattern {pattern!r}")
+    if low.count(".") != 1 or not all(low.split(".")):
+        raise SourceError(f"relation {relation!r} must be schema.table")
+    return str(relation)
+
+
 class MeasuredSource(Protocol):
     opened: list[Path]
 
     def nodes(self) -> list[str]: ...
     def raw(self, node: str) -> pd.DataFrame: ...
     def boundary_raw(self) -> pd.DataFrame | None: ...
+    def overlay_version(self) -> str: ...
 
 
 def read_timed_csv(path: Path, cfg: dict, opened: list[Path]) -> pd.DataFrame:
@@ -168,7 +185,89 @@ class WideTableSource:
         return self._boundary
 
 
-_FORMATS = {"csv_per_node": CsvPerNodeSource, "wide_table": WideTableSource}
+class PostgresSource:
+    """The jury testbed in PostgreSQL (`measured.format: postgres`): one `readings` relation (house_id, ts, the dataset's
+    own columns), one `boundary` (the transformer meter), one `houses`. Read as role em_app, which the database refuses
+    anything in `testbed_truth` (scripts/db/testbed.sql); this class refuses it too (`guard_relation`, rule R10).
+
+    Gives FeederData what CsvPerNodeSource gives: per node the dataset's columns (the reference readings joined, a
+    column the house does not have absent, not NaN) on a tz-aware regular index, the visitor's overlay applied. The
+    testbed holds only the test blocks and their history, so the steps between them are rows of NaN at their own time,
+    exactly as WideTableSource serves a skipped step."""
+
+    def __init__(self, cfg: dict, root: Path, columns: set[str], boundary_columns: frozenset[str] = frozenset(),
+                 reader=None):
+        pg = (cfg.get("measured") or {}).get("postgres") or {}
+        self.cfg, self.opened = cfg, []
+        rel = {k: guard_relation(pg.get(k) or f"testbed.{k}", cfg) for k in ("readings", "boundary", "houses")}
+        self.relations = rel
+        self.reference_columns = list(pg.get("reference_columns") or ())
+        if reader is None:
+            from .testbed_db import PgReader, role_dsn
+            reader = PgReader(role_dsn(pg.get("dsn_role", "em_app")), rel["readings"], rel["boundary"], rel["houses"])
+        self.reader, self._nodes = reader, None
+        self.tz = cfg["grid"]["timezone"]
+        bounds = reader.bounds()
+        if bounds is None:
+            raise SourceError(f"{rel['readings']} holds no readings: load the testbed (scripts/db/load_testbed.py)")
+        step = pd.Timedelta(minutes=int(cfg["grid"]["step_minutes"]))
+        lo, hi = (pd.Timestamp(t).tz_convert(self.tz) for t in bounds)
+        self._index = pd.date_range(lo, hi, freq=step)
+        off = reader.off_grid(lo, int(step.total_seconds()))
+        if off:
+            raise SourceError(f"{rel['readings']}: {off} rows are off the {int(step.total_seconds() // 60)}-minute grid "
+                              f"anchored at the first timestamp {lo}")
+        self._boundary_columns = frozenset(boundary_columns)
+        self._boundary_full: pd.DataFrame | None = None
+        self._boundary: pd.DataFrame | None = None
+        if boundary_columns:
+            full = self.boundary_table()
+            missing = sorted(set(boundary_columns) - set(full.columns))
+            if missing:
+                raise SourceError(f"{rel['boundary']}: boundary column(s) {', '.join(missing)} not in the relation")
+            self._boundary = full[sorted(boundary_columns)].reindex(self._index)
+
+    def nodes(self) -> list[str]:
+        if self._nodes is None:
+            self._nodes = list(self.reader.nodes())
+        return list(self._nodes)
+
+    def _localized(self, df: pd.DataFrame) -> pd.DataFrame:
+        df = df.copy()
+        df.index = pd.DatetimeIndex(df.index).tz_convert(self.tz)
+        return df
+
+    def raw(self, node: str) -> pd.DataFrame:
+        if node not in self.nodes():
+            raise KeyError(f"unknown node {node!r}")
+        df = self._localized(self.reader.house(node)).dropna(axis=1, how="all")    # a column the house lacks is NULL
+        df = df.reindex(self._index)
+        store = overlay_store(self.cfg)       # a visitor's injected fault, when one touches this house (data/overlay.py)
+        return store.apply(node, df) if store else df
+
+    def references(self, node: str) -> pd.DataFrame:
+        """The house's reference readings (check meter, roof sensor) as stored, on the timestamps the testbed holds."""
+        df = self._localized(self.reader.house(node))
+        return df[[c for c in self.reference_columns if c in df.columns]].dropna(axis=1, how="all")
+
+    def overlay_version(self) -> str:
+        store = overlay_store(self.cfg)
+        return store.version() if store else ""
+
+    def boundary_table(self) -> pd.DataFrame:
+        """The whole transformer meter as stored (every column, only the steps the testbed holds)."""
+        if self._boundary_full is None:
+            self._boundary_full = self._localized(self.reader.boundary())
+        return self._boundary_full
+
+    def boundary_raw(self) -> pd.DataFrame | None:
+        return self._boundary
+
+    def span(self) -> tuple[pd.Timestamp, pd.Timestamp]:
+        return self._index[0], self._index[-1]
+
+
+_FORMATS = {"csv_per_node": CsvPerNodeSource, "wide_table": WideTableSource, "postgres": PostgresSource}
 
 
 def open_source(cfg: dict, root: Path, columns: set[str], boundary_columns: frozenset[str] = frozenset()) -> MeasuredSource:
@@ -178,5 +277,5 @@ def open_source(cfg: dict, root: Path, columns: set[str], boundary_columns: froz
     return _FORMATS[fmt](cfg, Path(root), columns, frozenset(boundary_columns))
 
 
-__all__ = ["CsvPerNodeSource", "GroundTruthRefused", "MeasuredSource", "SourceError", "WideTableSource", "guard_path",
-           "open_source", "read_timed_csv"]
+__all__ = ["CsvPerNodeSource", "GroundTruthRefused", "MeasuredSource", "PostgresSource", "SourceError",
+           "WideTableSource", "guard_path", "guard_relation", "open_source", "read_timed_csv"]

@@ -9,6 +9,8 @@ dependencies = ["energymind-contracts>=2.0.0", "energymind-physics>=0.1.0", "ene
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "hypothesis>=6"]
+# the jury testbed in PostgreSQL (data/sources.py PostgresSource, scripts/db/load_testbed.py): the driver the agent uses
+postgres = ["psycopg[binary]>=3.2"]
 # the ML owner's explanation worker (energymind_detector/explain.py), run by detector/handover.py --explain
 ml = ["shap==0.51.0", "lime==0.2.0.1"]
 
