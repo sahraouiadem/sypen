@@ -111,7 +111,7 @@ def house_ids() -> list[str]:
 _PATHS = ("from energymind_services.settings import calibration_dir, load_dataset_config; "
           "from energymind_services.detector.runtime.open import bundle_folder, runtime_config; "
           "c = load_dataset_config(); print(calibration_dir(c)); print(bundle_folder(runtime_config()['plugin']) / "
-          "'leakage_audit.json'); print(c['name'].removeprefix('dataset-'))")
+          "'leakage_audit.json'); print(c.get('detector_report') or c['name'].removeprefix('dataset-'))")
 
 
 def source_paths() -> tuple[str, str, str]:

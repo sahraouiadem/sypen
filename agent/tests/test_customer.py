@@ -379,6 +379,11 @@ def test_platform_serves_the_next_export(client, tmp_path, monkeypatch):
     assert client.get("/platform/customer").text == "<html>customer</html>"          # <path>/index.html
     assert client.get("/platform/steg/case/").text == "<html>case</html>"            # trailingSlash export
     assert client.get("/platform/tunisia.geojson").status_code == 200
+    seg = out / "steg" / "case" / "__next.!G" / "steg" / "case"           # Next 16's segment prefetch, dotted -> folders
+    seg.mkdir(parents=True)
+    (seg / "__PAGE__.txt").write_text("rsc", encoding="utf-8")
+    assert client.get("/platform/steg/case/__next.!G.steg.case.__PAGE__.txt?_rsc=x").text == "rsc"
+    assert client.get("/platform/steg/case/__next.!G.....__PAGE__.txt").status_code == 404
     assert client.get("/platform/anomalies/INV-1").text == "<html>home</html>"       # client-side route
     js = client.get("/platform/_next/static/a.js")
     assert js.status_code == 200 and "javascript" in js.headers["content-type"] and "immutable" in js.headers["cache-control"]

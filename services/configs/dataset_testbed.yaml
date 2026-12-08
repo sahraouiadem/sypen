@@ -12,6 +12,7 @@
 # from layout.root (equipment facts, not measurements).
 extends: dataset_v4.yaml
 name: dataset-testbed
+detector_report: v4     # cut from v4's test blocks and scored by the v4 detector: its test report is v4_test.json
 measured:
   format: postgres
   postgres:

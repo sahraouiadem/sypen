@@ -11,7 +11,7 @@ type Detector = {
   hard_negatives?: { windows: number; alarmed: number; alarmed_share: number };
 };
 type Results = {
-  available: boolean; why?: string; detector?: Detector | null; summary?: { phase1?: Record<string, number>; agent?: Record<string, number>; events?: number };
+  available: boolean; why?: string; detector?: Detector | null; detector_merged?: Detector | null; summary?: { phase1?: Record<string, number>; agent?: Record<string, number>; events?: number };
   running?: { tokens_p50?: number; calls_p50?: number; free_tier_investigations_per_day?: number } | null;
 };
 type Score = {
@@ -97,7 +97,7 @@ export default function ResultsPage() {
 
         <Card>
           <CardHead title="The detector before and after the sensor_fault merge" note="on test blocks it never trained on" />
-          <Async q={res} what="the detector results">{(r) => r.detector ? <Merge d={r.detector} /> : <div className="p-5"><Unavailable what="the detector results" reason="no measurement file is configured on the service." /></div>}</Async>
+          <Async q={res} what="the detector results">{(r) => (r.detector_merged ?? r.detector) ? <Merge d={(r.detector_merged ?? r.detector)!} /> : <div className="p-5"><Unavailable what="the detector results" reason="no measurement file is configured on the service." /></div>}</Async>
         </Card>
 
         <div className="grid grid-cols-2 gap-5">
@@ -135,7 +135,7 @@ export default function ResultsPage() {
         <Card>
           <CardHead title="The detector, by anomaly type" note="step precision, recall and F1" />
           <Async q={res} what="the detector results">{(r) => {
-            const d = r.detector;
+            const d = r.detector_merged ?? r.detector;     // the types the platform reports now (sensor_fault merged)
             if (!d?.per_type) return <div className="p-5"><Unavailable what="the detector results" reason="no measurement file is configured on the service." /></div>;
             const rows = Object.entries(d.per_type).filter((e): e is [string, Exclude<PerType[string], string>] => typeof e[1] !== "string");
             return (

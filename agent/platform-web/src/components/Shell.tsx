@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useSyncExternalStore, type ReactNode } from "react";
 import { useReplay } from "@/lib/hooks";
 import { LiveProvider, useLive } from "@/lib/live";
 import { isAdmin, signOut, SPACE_HOME, spaceOf, spacesOf, useMe, type Space } from "@/lib/session";
@@ -65,7 +65,7 @@ function Bar({ space, name, role }: { space: Space; name: string; role: string }
             </select>
           </label>
         )}
-        <LiveClock />
+        {space !== "customer" && <LiveClock />}
         <span className="text-[13px] text-white/85">{name}<span className="sr-only"> ({role})</span></span>
         <button onClick={() => { signOut(); router.replace("/"); }}
           className="rounded-lg border border-white/25 px-3 py-1.5 text-[13px] font-medium text-white hover:bg-white/10">Sign out</button>
@@ -81,10 +81,14 @@ export default function Shell({ children }: { children: ReactNode }) {
   const space = me ? spaceOfPath(path, me.role) : null;
   const allowed = me ? (isAdmin(me) || path.startsWith(SPACE_HOME[spaceOf(me.role)]) || (me.role === "tech_manager" && path.startsWith("/steg/case"))) : false;
 
+  // the hydration render sees the server snapshot (no session): never redirect from it, or a deep link lands on home
+  const hydrated = useSyncExternalStore(() => () => {}, () => true, () => false);
+
   useEffect(() => {
+    if (!hydrated) return;
     if (!me) router.replace("/");
     else if (!allowed) router.replace(SPACE_HOME[spaceOf(me.role)]);
-  }, [me, allowed, router]);
+  }, [hydrated, me, allowed, router]);
 
   if (!me || !space || !allowed) return <p role="status" className="p-10 text-center text-muted">Opening the platform</p>;
   return (

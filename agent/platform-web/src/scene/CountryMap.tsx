@@ -41,7 +41,8 @@ export default function CountryMap({ labels }: { labels: boolean }) {
         <meshStandardMaterial attach="material-0" color={C.land} roughness={1} />
         <meshStandardMaterial attach="material-1" color={C.landSide} roughness={1} />
       </mesh>
-      {parts.lines.map((pts, i) => <Line key={i} points={pts} color={C.outline} lineWidth={1.6} />)}
+      {/* a screen-width outline would cross the houses once zoomed in: drawn only at country / region level */}
+      {labels && parts.lines.map((pts, i) => <Line key={i} points={pts} color={C.outline} lineWidth={1.6} />)}
       {CITIES.map((c) => {
         const [x, y] = project(c.lon, c.lat);
         return (
