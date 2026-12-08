@@ -73,11 +73,24 @@ def store_catalogue(store):
         import energymind_contracts as c
         from ..case.inquiry import primary_of
         from ..coordination.signature import build_signature
+        from datetime import datetime
         for body in store.incidents_all():
             try:
-                snap = c.IncidentSnapshot.model_validate(body)
-                p = primary_of(snap)
-                yield p.node_id, build_signature(p, [])
+                # the store keeps the coordinator's own incident dict (version, extra_evidence, ...), not the contract's
+                # snapshot: rebuild it the way the coordinator does (coordinator.py, where it commits the incident)
+                verdicts = [c.VerdictV1.model_validate(x) for x in body["verdicts"]]
+                leads = [c.LeadRef.model_validate(x) for x in body.get("leads") or []]
+                nodes = sorted({*(v.node_id for v in verdicts), *(x.node_id for x in leads)})
+                # every house with a detector verdict in the incident is a house this site has seen (one entry each, not
+                # only the incident's first): a snapshot with that verdict first makes it the primary
+                for i in range(len(verdicts)):
+                    snap = c.IncidentSnapshot(
+                        incident_id=body["incident_id"], incident_version=body["version"],
+                        evidence_version=c.sha256_of(sorted(body["extra_evidence"])), node_ids=nodes,
+                        feeder_id=body["feeder_id"], opened_at=datetime.fromisoformat(body["opened_at"]),
+                        verdicts=[verdicts[i], *verdicts[:i], *verdicts[i + 1:]], leads=leads)
+                    p = primary_of(snap)
+                    yield p.node_id, build_signature(p, [])
             except Exception:  # noqa: BLE001 - an incident that cannot be read is not a reference
                 continue
     return entries

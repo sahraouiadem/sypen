@@ -155,6 +155,22 @@ def test_only_a_client_or_an_operator_approves(sec):
     assert ledger[0]["event"] == "publish" and ledger[0]["approved_by_role"] == "operator"
 
 
+def test_the_k_anonymity_population_reads_the_incidents_the_store_really_holds(sec):
+    """store_catalogue read none of the coordinator's stored incidents (it validated them as snapshots): k was always 0."""
+    from energymind_agent.service.security import store_catalogue
+    client, app, _, _ = sec
+    assert list(store_catalogue(app.state.store)()) == []
+    assert client.post("/v1/verdicts", json=verdict_body(), headers=DET).status_code == 202
+    got = list(store_catalogue(app.state.store)())
+    assert len(got) == 1 and got[0][0] and got[0][1]           # one house, with its signature
+    # an incident with detector verdicts from three houses is three houses seen, not one (the first)
+    body = app.state.store.incidents_all()[0]
+    v0 = body["verdicts"][0]
+    body = {**body, "verdicts": [{**v0, "node_id": h} for h in ("H1", "H2", "H3")]}
+    three = type("Fake", (), {"incidents_all": lambda self: [body]})()
+    assert sorted(h for h, _ in store_catalogue(three)()) == ["H1", "H2", "H3"]
+
+
 def test_a_card_that_too_few_houses_could_match_is_refused_with_the_reason(tmp_path):
     client, _, vault, cat = build(tmp_path)
     cand = record_cause(client, cat)
