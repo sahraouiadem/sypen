@@ -48,7 +48,7 @@ export default function SignIn() {
       </section>
       <section className="flex items-center justify-center bg-canvas p-8">
         <form onSubmit={submit} className="em-in w-full max-w-sm rounded-2xl border border-line bg-white p-8 shadow-pop">
-          <div className="mb-6 text-navy lg:hidden"><Logo /></div>
+          <div className="mb-6 text-navy lg:hidden"><Logo accent="#1d4ed8" /></div>
           <h2 className="text-[22px] font-semibold tracking-tight">Sign in</h2>
           <p className="mt-1 text-[13.5px] text-muted">Your access key decides which space opens.</p>
           <label htmlFor="key" className="mt-6 block text-[12.5px] font-semibold">Access key</label>
