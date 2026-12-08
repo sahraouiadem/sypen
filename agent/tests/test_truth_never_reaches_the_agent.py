@@ -43,6 +43,7 @@ def _stack(monkeypatch):
                             "EM_APP_DB_PASSWORD": "app"}
     monkeypatch.setattr(mod, "source_paths", lambda: ("calib", "audit", "results"))
     monkeypatch.setenv("EM_INSPECTOR_DB_PASSWORD", "insp")
+    monkeypatch.setenv("EM_TEST_PG_DSN", "postgresql://energymind:owner@127.0.0.1:5432/energymind")    # the owner, in the shell
     return mod
 
 
@@ -56,7 +57,8 @@ def test_the_agent_process_holds_no_key_that_reads_the_truth(monkeypatch, tmp_pa
     assert envs["inspection"]["EMS_TRUTH_KEY"] == "secret-TRUTH_KEY"
     values = " ".join(str(v) for v in agent.values())
     assert "secret-TRUTH_KEY" not in values and not [k for k in agent if "TRUTH" in k.upper()]
-    assert not [k for k in agent if k in ("EMS_PG_INSPECTOR_DSN", "EM_INSPECTOR_DB_PASSWORD", "POSTGRES_DSN", "POSTGRES_PASSWORD")]
+    assert not [k for k in agent if k in ("EMS_PG_INSPECTOR_DSN", "EM_INSPECTOR_DB_PASSWORD", "POSTGRES_DSN", "POSTGRES_PASSWORD",
+                                          "EM_TEST_PG_DSN")]
     assert "em_inspector" not in values and "energymind:" not in values
     # its inspector key (it must hold one to authenticate the inspection service's reports) is not the truth key
     assert agent["EM_INSPECTOR_API_KEY"] == "secret-INSPECTOR_KEY" != envs["inspection"]["EMS_TRUTH_KEY"]

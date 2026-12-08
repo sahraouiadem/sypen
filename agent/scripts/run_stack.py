@@ -133,8 +133,8 @@ def sealed_cards(dsn: str) -> int:
 
 
 # what the agent process never inherits from the shell: the database owner's and the other roles' secrets, and the answer key
-AGENT_NEVER = {"POSTGRES_DSN", "POSTGRES_PASSWORD", "EM_APP_DB_PASSWORD", "EM_INSPECTOR_DB_PASSWORD", "EM_TRUTH_KEY",
-               "TRUTH_KEY"}
+AGENT_NEVER = {"POSTGRES_DSN", "POSTGRES_PASSWORD", "EM_APP_DB_PASSWORD", "EM_INSPECTOR_DB_PASSWORD", "EM_TEST_PG_DSN",
+               "EM_TRUTH_KEY", "TRUTH_KEY"}
 
 
 def ports() -> dict[str, int]:
