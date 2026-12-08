@@ -194,7 +194,7 @@ def build_router(engine, store, audit, settings, require, ports, cfg_path: str |
         # Next 16 prefetches a segment as `__next.<group>.a.b.__PAGE__.txt`; the export writes `__next.<group>/a/b/__PAGE__.txt`
         seg = base.name.split(".")
         dotted = (base.parent / ".".join(seg[:2]) / "/".join(seg[2:-2]) / ".".join(seg[-2:])
-                  if base.name.startswith("__next.") and base.suffix == ".txt" and len(seg) >= 4 else base)
+                  if base.name.startswith("__next.") and base.suffix == ".txt" and seg[3:] else base)
         for f in (base, dotted.resolve(), base.with_name(base.name + ".html"), base / "index.html"):
             if f.is_file() and f.is_relative_to(root):
                 immutable = f.relative_to(root).parts[:2] == ("_next", "static")
