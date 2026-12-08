@@ -68,7 +68,7 @@ export default function LivePage() {
   const lastOf = (v: (number | null)[] | null | undefined) => v?.findLast((x) => x != null) ?? null;
   const lastAt = tl ? dataClock(String(tl.t.at(-1) ?? "")) : "";
   const loadNow = lastOf(tl?.loading_pct), voltNow = lastOf(tl?.voltage_v);
-  const big = (v: number | null, unit: string) => <span className="num text-[22px] font-semibold leading-none text-ink">{v == null ? "no reading" : `${v.toFixed(unit === "%" ? 0 : 1)} ${unit}`}</span>;
+  const big = (v: number | null, unit: string) => <span className="num text-[22px] font-semibold leading-none text-ink">{v == null ? (trafo.isPending ? "…" : "no reading") : `${v.toFixed(unit === "%" ? 0 : 1)} ${unit}`}</span>;
 
   return (
     <>
