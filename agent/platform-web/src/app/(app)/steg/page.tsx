@@ -3,6 +3,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import AlertsColumn, { openForSteg } from "@/components/Alerts";
 import LiveInvestigation from "@/components/LiveInvestigation";
+import ScenarioPicker from "@/components/ScenarioPicker";
 import { DataEntering, StreamHeat } from "@/components/StreamPanels";
 import TimeChart from "@/components/TimeChart";
 import { Async, Card, Kpi, PageTitle, Unavailable } from "@/components/ui";
@@ -90,6 +91,7 @@ export default function LivePage() {
           className="h-[600px]" />
       </div>
 
+      <ScenarioPicker />
       <LiveInvestigation rows={inc.data} />
       <StreamHeat q={rep} />
       <DataEntering q={rep} />

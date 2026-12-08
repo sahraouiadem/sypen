@@ -278,6 +278,23 @@ def test_the_live_stream_status_reaches_the_page_with_its_clock(tmp_path, monkey
     assert got["pace"] == "fast" and got["summary"]["power_kw"] == {"house_01": 1.2} and len(got["strip"]) == 1
 
 
+def test_a_demo_stream_starts_at_a_scenario_through_the_platform(tmp_path, monkeypatch):
+    """The operator starts the stream at a scenario window: the platform forwards the id and lists the public catalogue."""
+    import httpx
+    sent = []
+
+    def fake(method, url, **kw):
+        sent.append((method, url.rsplit("/v1/", 1)[1], kw.get("json")))
+        if url.endswith("/scenarios"):
+            return _Resp(200, [{"id": "S1", "tier": "easy", "house": "house_01", "title": "t", "description": "d"}])
+        return _Resp(202, {"state": "starting"})
+    monkeypatch.setattr(httpx, "request", fake)
+    c = _replay_client(tmp_path, "http://replay.test")
+    assert c.get("/v1/platform/replay/scenarios", headers=OPR).json()[0]["id"] == "S1"
+    assert c.post("/v1/platform/replay/start", json={"scenario": "S1", "junk": 1}, headers=OPR).status_code == 200
+    assert sent[-1] == ("POST", "replay/start", {"scenario": "S1"})
+
+
 # ---------------------------------------------------------------- record the true cause (live clock plan Task 4)
 def test_recording_the_true_cause_makes_a_candidate_card(app_client):
     app_client.post("/v1/verdicts", json=verdict_body(), headers=DET)

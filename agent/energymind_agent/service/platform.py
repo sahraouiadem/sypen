@@ -633,8 +633,13 @@ def build_router(engine, store, audit, settings, require, ports, cfg_path: str |
 
     @r.post("/v1/platform/replay/start", dependencies=read)
     def replay_start(body: dict):
-        return _replay("POST", "/v1/replay/start", {k: body.get(k) for k in ("from", "to", "nodes", "limit")
+        return _replay("POST", "/v1/replay/start", {k: body.get(k) for k in ("from", "to", "nodes", "limit", "scenario")
                                                     if body.get(k) is not None})
+
+    @r.get("/v1/platform/replay/scenarios", dependencies=see)
+    def replay_scenarios():
+        """The testbed's public scenario catalogue (no window, no truth); 404 on a dataset that declares none."""
+        return _replay("GET", "/v1/replay/scenarios")
 
     @r.post("/v1/platform/replay/stop", dependencies=read)
     def replay_stop():

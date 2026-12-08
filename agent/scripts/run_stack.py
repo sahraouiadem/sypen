@@ -376,8 +376,12 @@ def main() -> None:
     procs, s, p = start()
     if "--platform" in sys.argv and os.environ.get("EM_STACK_AUTOSTART", "1") != "0":
         # the detector starts streaming the dataset's live range (a v3 test block) as soon as the stack is up
-        r = httpx.post(f"http://127.0.0.1:{p['replay']}/v1/replay/start", json={}, timeout=10,
-                       headers={"X-API-Key": s["ADMIN_KEY"]})
+        hdr = {"X-API-Key": s["ADMIN_KEY"]}
+        # a dataset with scenarios (the testbed) starts at the first one, so the jury sees one problem at a time; the
+        # others are picked on the operator screen. v4 declares none (404): it streams from a random point as before.
+        sc = httpx.get(f"http://127.0.0.1:{p['replay']}/v1/replay/scenarios", timeout=10, headers=hdr)
+        r = httpx.post(f"http://127.0.0.1:{p['replay']}/v1/replay/start", timeout=10, headers=hdr,
+                       json={"scenario": sc.json()[0]["id"]} if sc.status_code == 200 and sc.json() else {})
         print(f"live stream: {r.status_code} {r.json().get('range') if r.status_code < 300 else r.text[:200]}")
     if no_model_env():
         print("no Groq key in .env: the agent runs without a model; finished cases and results show, new cases end "
