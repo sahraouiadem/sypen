@@ -7,6 +7,7 @@
 | `EnergyMind_meters_and_data_sources.pdf` | The meters, channels and sources the dataset is built from |
 | `dataset_v3_README.md` | The dataset: 13 houses, 2018 at 15 minutes, 492 events, train / validation / test by 14-day blocks |
 | `EnergyMind_model_benchmark.pdf`, `benchmark_single_house.csv`, `baselines.csv` | The model against unsupervised baselines (statistical, Isolation Forest, one-class SVM) and per house |
+| `EnergyMind_model_benchmark_sensor_fault.pdf` | Addendum: the four meter-fault types (drift, noise, bias, voltage sensor) reported as one `sensor_fault` (14 to 11 types), before and after per type, from `results/detector/v4_test.json` and `v4_test_merged.json`; built by `detector/training/scripts/15_merged_benchmark.py` |
 | `explainability.md`, `xai_shap_top_features.csv`, `xai_lime_vs_shap.csv` | SHAP and LIME: which features drive each type, and how far the two agree |
 | `leakage_audit.md`, `leakage_audit.csv` | Features that alone separate a type: expected by definition or suspect (none suspect) |
 | `figures/` | The figures of these reports |
