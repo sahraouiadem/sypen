@@ -1,0 +1,63 @@
+import type { Incident } from "./types";
+import { cap, causeName, houseName } from "./words";
+
+/** The detector's own "I don't know" line (configs/policy.yaml abstain_below). */
+export const ABSTAIN_BELOW = 0.55;
+
+export type Kind = "real" | "data" | "unknown";
+
+/** Real grid event, data problem, or I don't know yet: from the detector's label and its confidence, never invented. */
+export function kindOf(label: string | null | undefined, confidence: number | null | undefined): Kind {
+  if (!label || label === "unresolved") return "unknown";
+  if (confidence != null && confidence < ABSTAIN_BELOW) return "unknown";
+  return label === "physical_event" ? "real" : "data";
+}
+export const KIND_TEXT: Record<Kind, { title: string; blurb: string }> = {
+  real: { title: "Real grid event", blurb: "The network really changed. Grid action may be needed." },
+  data: { title: "Data problem", blurb: "The grid is fine; a measurement is wrong. No grid action." },
+  unknown: { title: "I don't know yet", blurb: "The evidence does not settle it. A person decides." },
+};
+
+export type Phase = "investigating" | "person" | "closed" | "superseded" | "fallback";
+const WORKING = new Set(["evidence_received", "investigating", "retrieving", "proposing", "policy_evaluated"]);
+export function phaseOf(r: Incident): Phase {
+  if (WORKING.has(r.state)) return "investigating";
+  if (r.state === "awaiting_approval") return "person";
+  if (r.state === "closed") return "closed";
+  if (r.state === "superseded") return "superseded";
+  return r.proposal_status === "fallback" ? "fallback" : "closed";
+}
+export const PHASE_TEXT: Record<Phase, string> = { investigating: "The agent is investigating", person: "A person decides", closed: "Closed",
+  superseded: "Replaced by a newer version", fallback: "Flagged, the agent could not conclude" };
+
+/** 0 = emergency (a real grid event), 1 = needs a decision, 2 = data problem being checked, 3 = done. */
+export function urgency(r: Incident): number {
+  const p = phaseOf(r), k = kindOf(r.label, r.confidence);
+  if (p === "closed" || p === "superseded") return 3;
+  if (k === "real") return 0;
+  if (p === "person" || k === "unknown") return 1;
+  return 2;
+}
+export const URGENCY = [
+  { name: "Emergencies", tone: "danger" }, { name: "Needs a decision", tone: "warn" },
+  { name: "Data problems being checked", tone: "info" }, { name: "Done", tone: "ok" },
+] as const;
+
+/** "Demand change, or a data problem" - the leading cause in words, said the way the platform always says it. */
+export function headline(r: Pick<Incident, "causes" | "label" | "confidence">): string {
+  const lead = r.causes?.supported?.[0] ?? r.causes?.open?.[0];
+  const k = kindOf(r.label, r.confidence);
+  const name = lead ? cap(causeName(lead)) : k === "data" ? "A measurement problem" : k === "real" ? "A grid event" : "Something unusual";
+  return k === "unknown" && lead ? `${name}, or a data problem` : name;
+}
+export const who = (r: Pick<Incident, "node" | "nodes">) => `${r.node ? houseName(r.node) : "Feeder"}${(r.nodes || []).length > 1 ? ` +${r.nodes.length - 1}` : ""}`;
+
+/** Does a STEG alert column show it? (the service says; a missing field is shown, with a note) */
+export const forSteg = (r: Incident) => r.audience !== "customer";
+
+export const kw = (x: number | null | undefined, d = 2) => (x == null ? "n/a" : `${x.toFixed(d)} kW`);
+
+export function dataClock(iso?: string | null): string {
+  const d = new Date(String(iso || "").slice(0, 19));
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+}

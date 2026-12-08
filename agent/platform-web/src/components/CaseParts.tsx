@@ -1,0 +1,177 @@
+"use client";
+import { useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { Btn, Card, CardHead, Chip, Dot, cx, type Tone } from "@/components/ui";
+import { ApiError, post, why } from "@/lib/api";
+import { KIND_TEXT, type Kind } from "@/lib/domain";
+import type { Actions, Detail, RankedAction } from "@/lib/types";
+import { actionName, cap, checkName, lawName } from "@/lib/words";
+
+export const UNIT: Record<string, string> = { customer_minutes: "customer-minutes", kWh: "kWh", TND: "TND", truck_rolls_avoided: "truck rolls avoided", peak_loading_pct: "% of peak loading" };
+export const TONE: Record<Kind, Tone> = { real: "danger", data: "info", unknown: "warn" };
+
+export function KindCards({ kind }: { kind: Kind }) {
+  return (
+    <div className="grid grid-cols-3 gap-3" role="group" aria-label="What the evidence says">
+      {(["real", "data", "unknown"] as Kind[]).map((k) => {
+        const on = k === kind, t = KIND_TEXT[k];
+        return (
+          <div key={k} aria-current={on ? "true" : undefined}
+            className={cx("rounded-xl border px-4 py-3.5 transition-all", on
+              ? k === "real" ? "border-danger bg-danger-soft/60 ring-1 ring-danger/30" : k === "data" ? "border-info bg-info-soft/70 ring-1 ring-info/30" : "border-warn-bar bg-warn-soft/70 ring-1 ring-warn-bar/40"
+              : "border-line bg-slate-50 opacity-60")}>
+            <p className="flex items-center gap-2 text-[15px] font-semibold">{on && <Dot tone={TONE[k]} />}{t.title}</p>
+            <p className="mt-1 text-[12.5px] leading-snug text-muted">{t.blurb}</p>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export function Checked({ d }: { d: Detail }) {
+  const laws = Object.entries(d.law_screen ?? {}).filter(([k]) => /^L\d+_/.test(k));
+  const held = laws.filter(([, v]) => v === "verified").length, broken = laws.filter(([, v]) => v === "violated").length, na = laws.length - held - broken;
+  const checks = d.resource.proposal?.checks_run ?? [];
+  const find = (...ids: string[]) => checks.find((c) => ids.includes(c.check_id));
+  const nb = find("neighbour_voltage_consistency", "upstream_voltage_consistency", "feeder_power_balance"), m2 = find("check_meter_agreement");
+  const say = (c?: { check_id: string; outcome?: string }) => (c ? `${cap(checkName(c.check_id))}: ${String(c.outcome ?? "run").replaceAll("_", " ")}.` : "Not enough data to answer.");
+  const rows: [string, string][] = [
+    ["Do the physical laws of the network hold?", laws.length ? `${held} law${held === 1 ? "" : "s"} hold, ${broken} broken, ${na} not checkable here.` : "Not enough data to answer."],
+    ["Do the neighbours and the transformer see the same voltage?", say(nb)],
+    ["Does the house's second meter see the same thing?", say(m2)],
+  ];
+  const broke = laws.filter(([, v]) => v === "violated").map(([k]) => lawName(k));
+  return (
+    <Card>
+      <CardHead title="How it was checked" note="The grid was asked, not only the model." />
+      <ul className="divide-y divide-line px-5">
+        {rows.map(([q, a]) => <li key={q} className="py-3"><p className="text-[14px] font-semibold">{q}</p><p className="mt-0.5 text-[13px] text-muted">{a}</p></li>)}
+      </ul>
+      {broke.length > 0 && <p className="border-t border-line px-5 py-3 text-[12.5px] text-muted">Broken: {broke.join(", ")}.</p>}
+    </Card>
+  );
+}
+
+export function Who({ d, a }: { d: Detail; a?: Actions }) {
+  const p = d.resource.proposal;
+  const executed = new Set(d.executed);
+  const alone = (p?.proposed_actions ?? []).filter((x) => executed.has(x.action_hash));
+  const waits = (a?.ranked ?? []).filter((r) => r.state === "awaiting_approval");
+  return (
+    <Card>
+      <CardHead title="What the AI did alone, and what waits for a person" />
+      <div className="space-y-3 p-5">
+        {alone.map((x) => (
+          <div key={x.action_hash} className="rounded-lg bg-slate-50 px-4 py-3">
+            <p className="flex flex-wrap items-center gap-2 text-[14px] font-semibold">{actionName(x.action)} <Chip tone="ok">by the AI alone</Chip><Chip>reversible</Chip></p>
+            <p className="mt-1 text-[13px] text-muted">{x.action === "flag_sample" ? "Mark the suspect readings; the raw values are kept." : "Applied by the policy, which the AI cannot change."}</p>
+          </div>
+        ))}
+        {!alone.length && <p className="text-[13px] text-muted">{p ? "The AI has applied nothing on its own on this case." : "The agent has not proposed yet."}</p>}
+        {waits.map((r) => (
+          <div key={r.action_hash} className="rounded-lg border border-warn-bar/40 bg-warn-soft/50 px-4 py-3">
+            <p className="flex flex-wrap items-center gap-2 text-[14px] font-semibold">{actionName(r.action)} <Chip tone="warn">A person decides</Chip></p>
+            <p className="mt-1 text-[13px] text-muted">Waiting for approval below.</p>
+          </div>
+        ))}
+        <p className="text-[12.5px] leading-relaxed text-muted">The AI may only take safe actions that can be undone. Anything that touches the installation, or the grid, is decided by a person.</p>
+      </div>
+    </Card>
+  );
+}
+
+function Value({ r }: { r: RankedAction }) {
+  const v = r.value;
+  if (!v.computable) return <p className="max-w-[200px] text-[12.5px] text-muted">Value not computable{v.reason ? `: ${v.reason}` : "."}</p>;
+  return (
+    <div>
+      <p className="num text-[20px] font-semibold tracking-tight">{Number(v.amount).toLocaleString("en-GB", { maximumFractionDigits: 1 })} <span className="text-[13px] font-medium text-muted">{UNIT[v.unit ?? ""] ?? v.unit}</span></p>
+      {v.tnd_equivalent != null && <p className="num text-[12.5px] text-muted">about {v.tnd_equivalent.toLocaleString("en-GB", { maximumFractionDigits: 1 })} TND{v.label ? ` · ${v.label}` : ""}</p>}
+    </div>
+  );
+}
+
+export function ActionCard({ r, a, id, canDecide }: { r: RankedAction; a: Actions; id: string; canDecide: boolean }) {
+  const qc = useQueryClient();
+  const [rejecting, setRejecting] = useState(false);
+  const [reason, setReason] = useState("");
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const pending = r.state === "awaiting_approval";
+  const assumptions = a.assumptions.filter((x) => r.value.assumptions.includes(x.key));
+
+  async function decide(decision: "approved" | "rejected") {
+    setBusy(true); setNote(null);
+    try {
+      await post("/v1/operator/decisions", { investigation_id: id, action_hash: r.action_hash, decision, reason: reason.trim() });
+      setNote({ ok: true, text: decision === "approved" ? "Approved. The approval service recorded it under your key." : "Rejected. Your reason is in the audit trail." });
+      qc.invalidateQueries({ predicate: (q) => /platform\/(incidents|actions)|investigations/.test(String(q.queryKey[0])) });
+    } catch (e) {
+      setNote({ ok: false, text: e instanceof ApiError && e.status === 403 ? "Deciding needs the STEG operator key." : why(e) });
+    } finally { setBusy(false); }
+  }
+
+  return (
+    <li className="rounded-xl border border-line bg-white p-5">
+      <div className="flex items-start justify-between gap-6">
+        <div className="min-w-0">
+          <p className="flex flex-wrap items-center gap-2">
+            <span className="num grid h-6 w-6 place-items-center rounded-full bg-navy text-[12px] font-semibold text-white" aria-label={`Rank ${r.rank}`}>{r.rank}</span>
+            <b className="text-[15px]">{r.title || actionName(r.action)}</b>
+            {r.authority === "auto" ? <><Chip tone="ok">by the AI alone</Chip><Chip>reversible</Chip></> : <Chip tone="warn">A person decides</Chip>}
+            {!pending && <Chip tone={r.state === "executed" || r.state === "approved" ? "ok" : "neutral"}>{r.state.replaceAll("_", " ")}</Chip>}
+          </p>
+          <p className="mt-2 text-[13.5px] leading-relaxed text-ink/85">{r.why}</p>
+          {r.value.text && <p className="mt-1.5 text-[13px] text-muted">{r.value.text}</p>}
+        </div>
+        <div className="shrink-0 text-right"><Value r={r} /></div>
+      </div>
+
+      {(assumptions.length > 0 || r.value.notes.length > 0 || r.evidence.length > 0) && (
+        <details className="mt-3 text-[13px]">
+          <summary className="cursor-pointer font-medium text-brand">What this value rests on</summary>
+          <div className="mt-2 space-y-2 rounded-lg bg-slate-50 p-3">
+            {assumptions.length > 0 && <ul className="space-y-1">{assumptions.map((x) => <li key={x.key}><b>{x.key.replaceAll("_", " ")}</b> = <span className="num">{String(x.value)}{x.unit ? ` ${x.unit}` : ""}</span> <span className="text-muted">(assumption: {x.assumption}{x.source ? `; ${x.source}` : ""})</span></li>)}</ul>}
+            {r.value.notes.length > 0 && <p className="text-muted">Not claimed: {r.value.notes.join("; ")}.</p>}
+            {r.evidence.length > 0 && <p className="text-muted">Evidence: {r.evidence.map((e) => e.evidence_id).join(", ")}</p>}
+          </div>
+        </details>
+      )}
+
+      {r.work_order_id ? (
+        <p className="mt-3 rounded-lg bg-ok-soft/60 px-3 py-2 text-[13px]">Work order <b className="num">{r.work_order_id}</b> · {String(r.work_order_status ?? "open").replaceAll("_", " ")}</p>
+      ) : r.work_order && (
+        <div className="mt-3 rounded-lg border border-dashed border-line px-3 py-2.5 text-[13px]">
+          <p className="font-semibold">{pending ? "Approving opens this work order" : "Work order draft"}</p>
+          <p className="mt-0.5 text-muted">{r.work_order.who} · {r.work_order.what} · at {r.work_order.where} · due <span className="num">{new Date(r.work_order.due).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span></p>
+          {r.work_order.checklist.length > 0 && <ul className="mt-1.5 list-inside list-disc text-muted">{r.work_order.checklist.map((c) => <li key={c}>{c}</li>)}</ul>}
+        </div>
+      )}
+
+      {pending && (
+        <div className="mt-4 border-t border-line pt-4">
+          {canDecide ? (
+            <>
+              <div className="flex flex-wrap items-center gap-2">
+                <Btn variant="ok" disabled={busy} onClick={() => decide("approved")}>Approve</Btn>
+                {!rejecting && <Btn variant="danger" disabled={busy} onClick={() => setRejecting(true)}>Reject</Btn>}
+                <span className="text-[12px] text-muted">You decide. The agent cannot, and the policy never lets it.</span>
+              </div>
+              {rejecting && (
+                <div className="mt-3 flex items-start gap-2">
+                  <label className="sr-only" htmlFor={`why-${r.rank}`}>Why you reject it</label>
+                  <textarea id={`why-${r.rank}`} value={reason} onChange={(e) => setReason(e.target.value)} rows={2} placeholder="Why do you reject it? It is recorded in the audit trail."
+                    className="min-w-0 flex-1 rounded-lg border border-line px-3 py-2 text-[13px] outline-none focus:border-brand" />
+                  <Btn variant="danger" disabled={busy || !reason.trim()} onClick={() => decide("rejected")}>Confirm rejection</Btn>
+                  <Btn onClick={() => setRejecting(false)}>Cancel</Btn>
+                </div>
+              )}
+            </>
+          ) : <p className="text-[13px] text-muted">Only the STEG operator decides this action.</p>}
+          {note && <p role="status" className={cx("mt-2 text-[13px]", note.ok ? "text-ok" : "text-danger")}>{note.text}</p>}
+        </div>
+      )}
+    </li>
+  );
+}

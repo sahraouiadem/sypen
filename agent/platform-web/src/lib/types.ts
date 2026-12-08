@@ -1,0 +1,71 @@
+// Shapes of the responses the platform reads (agent/energymind_agent/service/*.py and the design doc).
+
+export type Audience = "steg" | "customer" | "both";
+
+export type Incident = {
+  investigation_id: string; incident_id: string; version: number; state: string; step?: string | null;
+  node: string | null; nodes: string[]; origin: string; label: string | null; confidence: number | null; start: string | null;
+  proposal_status: string | null; escalation: string | null; actions: string[]; generator: string | null; pending: number;
+  checks_used: number; llm_calls: number; updated_at: string;
+  causes: { supported?: string[]; open?: string[]; eliminated?: string[] };
+  audience?: Audience;
+};
+
+export type Feeder = {
+  source: string; snapshot?: string; trafo_bus?: string | null;
+  houses: { house: string; bus: string | null; meter_id?: string | null; pv_kwp?: number | null; has_pv?: boolean;
+    battery_kwh?: number | null; has_battery?: boolean }[];
+  buses: string[]; branches: { id: string; from: string; to: string; type?: string }[];
+};
+
+export type Replay = {
+  state: string; position?: string; pace?: string; step_s?: number;
+  summary?: { time?: string; power_kw?: Record<string, number>; flagged?: string[]; scores?: Record<string, unknown>; scored_at?: string };
+  queue?: { nodes?: string[]; labels?: string[]; types?: string[] }[];
+};
+
+export type ActionValue = {
+  computable: boolean; unit: string | null; amount: number | null; tnd_equivalent: number | null; label: string | null;
+  figures: Record<string, number>; assumptions: string[]; notes: string[]; reason: string | null; text: string;
+};
+export type RankedAction = {
+  rank: number; action: string; action_hash: string; authority: "auto" | "human"; title: string; why: string;
+  confidence: number | null; value: ActionValue; state: string; policy_outcome?: string | null;
+  work_order_id: string | null; work_order_status: string | null;
+  work_order?: { who: string; what: string; where: string; due: string; checklist: string[] } | null;
+  evidence: { evidence_id: string; kind?: string }[];
+};
+export type Actions = {
+  ranked: RankedAction[]; case_value: (ActionValue & { evidence?: unknown[] }) | null;
+  assumptions: { key: string; value: number | string; unit?: string; assumption: string; source?: string }[];
+  not_claimed: string[]; not_computable: string[]; policy_version: string;
+};
+
+export type Hypothesis = { kind: string; channel?: string | null; status: "supported" | "open" | "eliminated";
+  supporting_evidence_ids?: string[]; contradicting_evidence_ids?: string[] };
+export type ProposedAction = { action: string; action_hash: string; scope?: { node_id?: string } };
+export type Proposal = {
+  status: string; confidence: number | null; escalation_reason: string; hypotheses: Hypothesis[];
+  proposed_actions: ProposedAction[]; checks_run?: { check_id: string; outcome?: string }[];
+  explanation: { text: string; generator: string; language?: string };
+  weighed?: { cause: string; p: number; close_min: number } | null;
+};
+export type Detail = {
+  resource: { state: string; incident_id: string; proposal: Proposal | null; pending_approval_action_hashes: string[] };
+  origin: string;
+  verdict: { node_id?: string; label?: string; confidence?: number; explanation?: string;
+    window?: { detector?: { types?: string[]; suggests?: string } } };
+  verdicts: { node_id: string }[];
+  law_screen?: Record<string, string> | null;
+  checks_run?: unknown[]; decisions: Record<string, { outcome?: string; reason?: string }>; executed: string[];
+  attribution?: { method: string | null; items: ([string, number] | { feature: string; contribution: number })[]; limits?: string[] } | null;
+  trace: (Record<string, unknown> & { type: string; ts?: string })[];
+};
+export type Trace = {
+  turns: { n: number; tool?: string; args?: Record<string, unknown>; ok?: boolean; error?: string; reasoning?: string; content?: string; evidence_id?: string }[];
+  draft?: { summary?: string } | null; claim_checks?: { passed: boolean; failures?: string[] }[]; agent_unavailable?: string | null;
+};
+
+export type Series = { t: (number | string)[]; main_kw: (number | null)[]; check_kw: (number | null)[] | null; voltage_v: (number | null)[];
+  phases: { L1: (number | null)[]; L2: (number | null)[]; L3: (number | null)[] } | null; band: [number, number] };
+export type TrafoSeries = { t: (number | string)[]; loading_pct: (number | null)[]; voltage_v: (number | null)[]; rating_kva: number };

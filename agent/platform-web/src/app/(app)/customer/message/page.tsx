@@ -1,0 +1,107 @@
+"use client";
+import { useQueryClient } from "@tanstack/react-query";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useMemo, useState } from "react";
+import TimeChart from "@/components/TimeChart";
+import { Async, Btn, Card, CardHead, Chip, ConfidenceBar, Crumbs, Loading, Unavailable, cx } from "@/components/ui";
+import { post, why } from "@/lib/api";
+import type { MsgDetail, Series } from "@/lib/customer";
+import { KIND_TEXT, type Kind } from "@/lib/domain";
+import { useGet } from "@/lib/hooks";
+import { pct } from "@/lib/words";
+
+const KIND_WORDS: Record<Kind, string> = {
+  real: "Something really happened on the network. STEG decides what to do.",
+  data: "Your supply is fine: a measurement was wrong. Nothing changes for you.",
+  unknown: "The system could not tell yet, so it asked a person to decide.",
+};
+const KIND_OF: Record<string, Kind> = { real_event: "real", data_problem: "data", unknown: "unknown" };
+
+function Agree({ m, id }: { m: MsgDetail; id: string }) {
+  const qc = useQueryClient();
+  const [comment, setComment] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<{ ok: boolean; t: string } | null>(null);
+  async function send(agree: boolean) {
+    setBusy(true); setNote(null);
+    try {
+      await post(`/v1/customer/messages/${encodeURIComponent(id)}/reply`, { agree, comment: comment.trim() });
+      setNote({ ok: true, t: "Thank you. Your answer went to STEG, on this case." });
+      qc.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith("/v1/customer") });
+    } catch (e) { setNote({ ok: false, t: why(e) }); } finally { setBusy(false); }
+  }
+  return (
+    <Card>
+      <CardHead title="Do you agree?" note="STEG sees your answer on the case" />
+      <div className="p-5">
+        {m.reply ? (
+          <p className="text-[14px]">You answered: <Chip tone={m.reply.agree ? "ok" : "warn"}>{m.reply.agree ? "Yes, I agree" : "No, I do not agree"}</Chip>{m.reply.comment ? <span className="mt-2 block text-muted">&ldquo;{m.reply.comment}&rdquo;</span> : null}</p>
+        ) : (
+          <>
+            <p className="text-[13.5px] text-muted">Does this match what you see at home? If not, tell us why: it helps STEG check the case.</p>
+            <label htmlFor="comment" className="mt-4 block text-[12.5px] font-semibold">Your comment (optional)</label>
+            <textarea id="comment" value={comment} onChange={(e) => setComment(e.target.value)} rows={3} className="mt-1.5 w-full rounded-lg border border-line px-3 py-2 text-[13.5px] outline-none focus:border-brand" />
+            <div className="mt-3 flex items-center gap-3">
+              <Btn variant="ok" disabled={busy} onClick={() => send(true)}>Yes, I agree</Btn>
+              <Btn variant="danger" disabled={busy} onClick={() => send(false)}>No, I do not agree</Btn>
+            </div>
+          </>
+        )}
+        {note && <p role="status" className={cx("mt-3 text-[13px]", note.ok ? "text-ok" : "text-danger")}>{note.t}</p>}
+      </div>
+    </Card>
+  );
+}
+
+function View({ id }: { id: string }) {
+  const q = useGet<MsgDetail>(`/v1/customer/messages/${encodeURIComponent(id)}`, { refetchMs: 15000 });
+  const ser = useGet<Series>("/v1/customer/series?hours=24");
+  const lines = useMemo(() => (ser.data?.main_kw ? [{ label: "Power", values: ser.data.main_kw, color: "#1d5fd1", fill: true }] : []), [ser.data]);
+  return (
+    <Async q={q} what="this message">{(m) => {
+      const kind = m.kind ? KIND_OF[m.kind] : undefined;
+      return (
+        <>
+          <Crumbs items={[{ href: "/customer/", label: "My home" }, { href: "/customer/messages/", label: "Messages" }, { label: "Message" }]} />
+          <div className="grid grid-cols-[minmax(0,1fr)_340px] items-start gap-5">
+            <Card className="p-7">
+              <h1 className="text-[26px] font-semibold leading-tight tracking-tight">{m.title}</h1>
+              <p className="mt-4 text-[15px] leading-[1.7]">{m.what_happened}</p>
+              <div className="mt-5 grid grid-cols-3 gap-3" role="group" aria-label="What this is">
+                {(["real", "data", "unknown"] as Kind[]).map((k) => (
+                  <div key={k} aria-current={k === kind ? "true" : undefined} className={cx("rounded-xl border px-4 py-3", k === kind ? (k === "real" ? "border-danger bg-danger-soft/60" : k === "data" ? "border-info bg-info-soft/70" : "border-warn-bar bg-warn-soft/70") : "border-line bg-slate-50 opacity-55")}>
+                    <p className="text-[14px] font-semibold">{KIND_TEXT[k].title}</p>
+                  </div>
+                ))}
+              </div>
+              <p className="mt-3 text-[13.5px] text-muted">{kind ? KIND_WORDS[kind] : "The system looked and found this normal."}</p>
+              <div className="mt-5 rounded-lg bg-brand-soft/60 px-4 py-3"><p className="text-[12px] font-semibold uppercase tracking-wider text-brand">What to do</p><p className="mt-1 text-[14px]">{m.what_to_do}</p></div>
+            </Card>
+            <aside className="space-y-4">
+              <Card className="p-5">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">How sure the AI was</p>
+                {m.confidence == null ? <p className="mt-2 text-[13px] text-muted">No confidence was recorded for this message.</p> : <><p className="num mt-1 text-[26px] font-semibold">{pct(m.confidence)}</p><div className="mt-2"><ConfidenceBar value={m.confidence} /></div></>}
+                <p className="mt-4 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">Who decides</p>
+                <p className="mt-1 text-[13.5px]">{m.who_decides}</p>
+              </Card>
+            </aside>
+          </div>
+          <div className="mt-5 space-y-5">
+            <Card><CardHead title="What was done on your home" />
+              <ul className="space-y-2 p-5 text-[13.5px]">{m.ai_did.length ? m.ai_did.map((c, i) => <li key={i} className="flex gap-2"><Chip tone="ok">by the AI alone</Chip>{c}</li>) : <li className="text-muted">Nothing was changed on your installation.</li>}</ul></Card>
+            <Card><CardHead title="Your readings, last 24 hours" note="Your own meter" />
+              <div className="p-4"><Async q={ser} what="your readings">{(d) => d.main_kw ? <TimeChart t={d.t} lines={lines} unit="kW" height={200} /> : <Unavailable what="your readings" reason={d.missing.main ?? "the meter sent no power reading"} />}</Async></div></Card>
+            <Agree m={m} id={id} />
+          </div>
+        </>
+      );
+    }}</Async>
+  );
+}
+
+function Page() {
+  const id = useSearchParams().get("id");
+  if (!id) return <Unavailable reason="No message was chosen." />;
+  return <View id={id} />;
+}
+export default function MessagePage() { return <Suspense fallback={<Loading />}><Page /></Suspense>; }
