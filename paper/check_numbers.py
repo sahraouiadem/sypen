@@ -77,6 +77,11 @@ N = {
     # --- the model benchmark on v3 (docs/ml)
     "bm_xgb_macro_f1": (BM, lambda: float(csv_row(BM, "", "supervised_xgboost")["detect_f1"]), 0.6809, 5e-4, "XGBoost alarm F1 in the v3 benchmark"),
     "bm_xgb_fa": (BM, lambda: float(csv_row(BM, "", "supervised_xgboost")["false_alarms_per_house_day"]), 0.158, 5e-4, "XGBoost false alarms per house-day (benchmark)"),
+    "bm_rf_f1": (BM, lambda: float(csv_row(BM, "", "supervised_random_forest")["detect_f1"]), 0.692, 5e-4, "random forest alarm F1 (highest of the six)"),
+    "bm_rf_fa": (BM, lambda: float(csv_row(BM, "", "supervised_random_forest")["false_alarms_per_house_day"]), 0.231, 5e-4, "random forest false alarms per house-day"),
+    "bm_lgbm_fa": (BM, lambda: float(csv_row(BM, "", "supervised_lightgbm")["false_alarms_per_house_day"]), 0.150, 5e-4, "LightGBM false alarms per house-day"),
+    "bm_et_fa": (BM, lambda: float(csv_row(BM, "", "supervised_extra_trees")["false_alarms_per_house_day"]), 0.467, 5e-4, "extra trees false alarms per house-day"),
+    "bm_xgb_precision_top": (BM, lambda: max(("supervised_xgboost", "supervised_lightgbm", "supervised_random_forest", "supervised_hist_gb", "supervised_mlp", "supervised_extra_trees"), key=lambda k: float(csv_row(BM, "", k)["detect_precision"])) == "supervised_xgboost", True, 0, "XGBoost has the highest alarm precision of the six"),
     "bm_stat_fa": (BM, lambda: float(csv_row(BM, "", "statistical")["false_alarms_per_house_day"]), 2.8736, 5e-4, "statistical baseline false alarms per house-day"),
     "bm_iforest_fa": (BM, lambda: float(csv_row(BM, "", "isolation_forest")["false_alarms_per_house_day"]), 3.7294, 5e-4, "isolation forest false alarms per house-day"),
     "bm_ocsvm_fa": (BM, lambda: float(csv_row(BM, "", "one_class_svm")["false_alarms_per_house_day"]), 0.3832, 5e-4, "one-class SVM false alarms per house-day"),

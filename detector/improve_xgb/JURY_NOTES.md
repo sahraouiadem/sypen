@@ -5,6 +5,12 @@ Its model is the detector the platform runs: [`detector/bundle_v4/`](../bundle_v
 `model.json`, so no pickle is loaded at run time. The ML team's own readme files are `README.md`, `RESULTS_validation.md`
 and `deliverable/README_TEAMMATE.md`.
 
+## Why XGBoost
+
+Out of six models compared, XGBoost was kept for its precise alarms with few false alarms, exact SHAP explanations, a JSON export loaded with
+no pickle, native handling of missing readings, and because this improvement work was done on it. It is not more accurate than LightGBM.
+See [docs/report/why-xgboost.md](../../docs/report/why-xgboost.md).
+
 ## What was improved, and how it was decided
 
 One XGBoost over the normal class and 14 anomaly modes, 148 causal features of one house (its meter, the transformer meter and the

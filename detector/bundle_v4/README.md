@@ -1,5 +1,7 @@
 # EnergyMind v4 detector bundle (the ML teammate's improve_xgb final model)
 
+Why XGBoost, out of six models compared: [docs/report/why-xgboost.md](../../docs/report/why-xgboost.md).
+
 One XGBoost (multi:softprob: normal + 14 anomaly types) over 148 causal features of ONE house: its meter, the
 transformer meter and its two reference readings (a second, check meter; on PV houses a roof irradiance and
 module-temperature sensor). Per-type thresholds were tuned on the validation blocks only; the test blocks 3, 9, 16 and

@@ -128,14 +128,14 @@
     <li><span class="t"><b>3</b>Data foundation</span><span class="d">the v4 dataset, the 14 injected types reported as 11, hard negatives</span><span class="p" data-p="s3">7</span></li>
     <li><span class="t"><b>4</b>Streaming</span><span class="d">the feeder clock, events, the time mount, Try it</span><span class="p" data-p="s4">9</span></li>
     <li><span class="t"><b>5</b>Detection</span><span class="d">the detector, the verdict contract, explanations, measured results</span><span class="p" data-p="s5">11</span></li>
-    <li><span class="t"><b>6</b>Investigation</span><span class="d">intake, the engine, the agent loop, tools, checks, laws, weighing</span><span class="p" data-p="s6">14</span></li>
-    <li><span class="t"><b>7</b>Decision and escalation</span><span class="d">policy, humans, inspection, audit</span><span class="p" data-p="s7">18</span></li>
-    <li><span class="t"><b>8</b>Sharing: the Noosphere</span><span class="d">approved cards, k-anonymity, signing and sealing, the ledger, alerts</span><span class="p" data-p="s8">21</span></li>
-    <li><span class="t"><b>9</b>The platform</span><span class="d">three spaces: STEG operator, technical manager, customer; actions and value</span><span class="p" data-p="s9">23</span></li>
-    <li><span class="t"><b>10</b>Deployment and operations</span><span class="d">stack, stores, the jury testbed, keys, durability, cost</span><span class="p" data-p="s10">26</span></li>
-    <li><span class="t"><b>11</b>Measured results</span><span class="d">every number, where it comes from</span><span class="p" data-p="s11">29</span></li>
-    <li><span class="t"><b>12</b>Limits, and how to integrate</span><span class="d">what is not claimed; three ways to plug in</span><span class="p" data-p="s12">32</span></li>
-    <li><span class="t"><b>A</b>Appendices</span><span class="d">repository map, contracts, glossary</span><span class="p" data-p="s13">34</span></li>
+    <li><span class="t"><b>6</b>Investigation</span><span class="d">intake, the engine, the agent loop, tools, checks, laws, weighing</span><span class="p" data-p="s6">15</span></li>
+    <li><span class="t"><b>7</b>Decision and escalation</span><span class="d">policy, humans, inspection, audit</span><span class="p" data-p="s7">19</span></li>
+    <li><span class="t"><b>8</b>Sharing: the Noosphere</span><span class="d">approved cards, k-anonymity, signing and sealing, the ledger, alerts</span><span class="p" data-p="s8">22</span></li>
+    <li><span class="t"><b>9</b>The platform</span><span class="d">three spaces: STEG operator, technical manager, customer; actions and value</span><span class="p" data-p="s9">24</span></li>
+    <li><span class="t"><b>10</b>Deployment and operations</span><span class="d">stack, stores, the jury testbed, keys, durability, cost</span><span class="p" data-p="s10">27</span></li>
+    <li><span class="t"><b>11</b>Measured results</span><span class="d">every number, where it comes from</span><span class="p" data-p="s11">30</span></li>
+    <li><span class="t"><b>12</b>Limits, and how to integrate</span><span class="d">what is not claimed; three ways to plug in</span><span class="p" data-p="s12">33</span></li>
+    <li><span class="t"><b>A</b>Appendices</span><span class="d">repository map, contracts, glossary</span><span class="p" data-p="s13">35</span></li>
   </ol>
   <div class="callout" style="margin-top:10mm">
     <b class="h">How to read this document</b>
@@ -436,6 +436,29 @@
         <p>Anything only the simulator could know (the exact appliance sum, S versus P and Q checks) was removed and replaced by the house's own history. The audit finds <b>0 suspect features</b>. The duration features and, for battery charge failures, the PV-against-roof-sensor ratio are expected by definition. The runtime <i>refuses</i> a bundle whose audit is missing, stale or not clean (<span class="mono">leakage_gate: refuse</span>).</p>
       </div>
     </div>
+  </div>
+
+  <h2>Why XGBoost</h2>
+  <p>We compared six supervised models on the same data, features, splits and threshold rule: LightGBM, XGBoost, Random Forest, HistGradientBoosting, an MLP and Extra Trees (dataset v3, 11 types). Their macro F1 lies within 0.03 of each other (0.79 to 0.82), so accuracy alone does not choose. We run XGBoost for five reasons.</p>
+  <table>
+    <tr><th>Model</th><th>Macro F1</th><th>Alarm precision</th><th>False alarms per house-day</th></tr>
+    <tr><td>LightGBM</td><td>0.813</td><td>0.975</td><td>0.150</td></tr>
+    <tr><td><b>XGBoost</b></td><td>0.813</td><td><b>0.980</b></td><td>0.158</td></tr>
+    <tr><td>Random Forest</td><td>0.820</td><td>0.958</td><td>0.231</td></tr>
+    <tr><td>HistGradientBoosting</td><td>0.815</td><td>0.969</td><td>0.177</td></tr>
+    <tr><td>MLP</td><td>0.800</td><td>0.947</td><td>0.299</td></tr>
+    <tr><td>Extra Trees</td><td>0.792</td><td>0.924</td><td>0.467</td></tr>
+  </table>
+  <ul>
+    <li><b>Few false alarms, precise alarms.</b> Every alarm starts an investigation and may reach a person. XGBoost's alarms are the most precise of the six, and it raises 0.158 false alarms per house-day against 0.231 for Random Forest and 0.467 for Extra Trees.</li>
+    <li><b>Exact explanations.</b> Tree ensembles give exact SHAP values, so every alarm carries the features behind it.</li>
+    <li><b>No pickle at run time.</b> The trees save as JSON text and the platform loads that file only.</li>
+    <li><b>Gaps handled natively.</b> Meter dropouts leave missing readings; XGBoost routes them down a learned branch, with no imputation.</li>
+    <li><b>Improved with a fixed protocol.</b> The ML team's improvement work was done on XGBoost, with keep-or-drop rules written before the experiments, on validation blocks only.</li>
+  </ul>
+  <div class="callout warn">
+    <b class="h">What this does not show</b>
+    <p>XGBoost is not more accurate than LightGBM (same test macro F1, 0.813) and Random Forest scores 0.007 higher; with 4 to 8 test events for some types, gaps this small are not significant. LightGBM would have been a defensible choice. The six-model numbers are on dataset v3 and are not comparable with the 0.70 macro F1 measured on dataset v4 in chapter 11.</p>
   </div>
 
   <h2>The verdict contract</h2>

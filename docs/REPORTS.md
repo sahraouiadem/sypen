@@ -6,11 +6,11 @@ Everything below is in this repository. Open the file; PDFs are rebuilt from the
 
 | Report | File | Source |
 |---|---|---|
-| Architecture report (35 pages) | [EnergyMind_Architecture.pdf](architecture/EnergyMind_Architecture.pdf) | [EnergyMind_Architecture.html](architecture/EnergyMind_Architecture.html) |
+| Architecture report (36 pages) | [EnergyMind_Architecture.pdf](architecture/EnergyMind_Architecture.pdf) | [EnergyMind_Architecture.html](architecture/EnergyMind_Architecture.html) |
 | Model benchmark, 11 anomaly types | [EnergyMind_model_benchmark_final.pdf](ml/EnergyMind_model_benchmark_final.pdf) | `detector/training/scripts/15_final_benchmark.py`, `results/detector/` |
-| **All models in one file** (7 pages: six models, then the improved XGBoost the platform runs) | [EnergyMind_model_benchmark_all_models.pdf](ml/EnergyMind_model_benchmark_all_models.pdf) | the two reports below, joined |
-| Model comparison, six models, 11 anomaly types (5 pages) | [EnergyMind_model_benchmark.pdf](ml/EnergyMind_model_benchmark.pdf) | `ml-github-update/` (scripts 23, 24), `results_11_types.json` |
-| LightGBM and XGBoost only, 11 anomaly types (5 pages) | [EnergyMind_model_benchmark_lightgbm_xgboost.pdf](ml/EnergyMind_model_benchmark_lightgbm_xgboost.pdf) | same scripts, `--models lightgbm,xgboost` |
+| **All models in one file** (8 pages: six models, then the improved XGBoost the platform runs) | [EnergyMind_model_benchmark_all_models.pdf](ml/EnergyMind_model_benchmark_all_models.pdf) | the two reports below, joined |
+| Model comparison, six models, 11 anomaly types (6 pages) | [EnergyMind_model_benchmark.pdf](ml/EnergyMind_model_benchmark.pdf) | `ml-github-update/` (scripts 23, 24), `results_11_types.json` |
+| LightGBM and XGBoost only, 11 anomaly types (6 pages) | [EnergyMind_model_benchmark_lightgbm_xgboost.pdf](ml/EnergyMind_model_benchmark_lightgbm_xgboost.pdf) | same scripts, `--models lightgbm,xgboost` |
 | Research paper (7 pages) | [main.pdf](../paper/main.pdf) | [main.tex](../paper/main.tex), numbers in [NUMBERS.md](../paper/NUMBERS.md) |
 
 ## Code and data behind the ML results
@@ -22,6 +22,7 @@ Everything below is in this repository. Open the file; PDFs are rebuilt from the
 ## Written reports (Markdown)
 
 - [Workflow and escalation](report/workflow-and-escalation.md): one alarm from start to finish, who decides what, one live walk
+- [Why XGBoost](report/why-xgboost.md): the six-model evidence, the five reasons, and what it does not show
 - [Privacy and cryptography](report/privacy-and-cryptography.md): what is shared, what never leaves, k-anonymity, signing, sealing, the ledger, alerts, limits
 - [Actions and value](report/actions-and-value.md): what a person can do, what it is worth, work orders
 - [Vault roles and demo reset](report/vault-roles-and-demo-reset.md): database roles, key mismatch, restoring the demo

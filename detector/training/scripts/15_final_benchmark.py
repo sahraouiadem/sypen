@@ -77,6 +77,18 @@ for t in [f"Meter fault stays below the macro mean (F1 {mf['f1']:.3f} against {A
           "Simulated feeder, injected anomalies: not field performance. Between 4 and 52 events per type, only 4 to 7 for five of them: small samples, wide uncertainty.",
           "Battery discharge failure (F1 0.20) is weak and is reported as such."]:
     S.append(Paragraph(t, s_bul, bulletText="•"))
+C6 = json.loads((ROOT / "detector/single_house_models/models/single_house/results_11_types.json").read_text())
+fa = lambda k: C6[k]["overall"]["false_alarms_per_house_day"]
+S.append(Paragraph("5. Why XGBoost", s_h))
+S.append(Paragraph(
+    "The platform runs XGBoost. We compared six supervised models on the same data and splits (dataset v3, 11 types; "
+    "docs/report/why-xgboost.md). Their macro F1 lies within 0.03 of each other (0.79 to 0.82), so accuracy alone does not choose. "
+    f"XGBoost raises {fa('xgboost'):.3f} false alarms per house-day (Random Forest {fa('random_forest'):.3f}, MLP {fa('mlp'):.3f}, "
+    f"Extra Trees {fa('extra_trees'):.3f}) and its alarms are {C6['xgboost']['overall']['detect_precision'] * 100:.1f} % precise, the highest of the six. "
+    "Its trees give exact SHAP values for every alarm, its weights load from a JSON file without a pickle, and missing readings need no imputation. "
+    f"LightGBM is as accurate (macro F1 {C6['lightgbm']['overall']['macro_f1']:.3f} against {C6['xgboost']['overall']['macro_f1']:.3f}) and was an equally defensible "
+    "choice; Random Forest has a slightly higher macro F1 at the price of more false alarms. The numbers of this report (dataset v4, with hard negatives) are not "
+    "comparable with those of the six-model comparison.", s_b))
 SimpleDocTemplate(str(OUT), pagesize=A4, leftMargin=20 * mm, rightMargin=20 * mm, topMargin=16 * mm, bottomMargin=18 * mm,
                   title="EnergyMind Tunisia: model benchmark, 11 anomaly types", author="EnergyMind").build(
     S, onFirstPage=footer_fn("EnergyMind Tunisia · Model benchmark"), onLaterPages=footer_fn("EnergyMind Tunisia · Model benchmark"))

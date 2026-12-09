@@ -181,7 +181,7 @@ Two points deserve emphasis. First, step 7 is not a regression. v3 and v4 are di
 All detector numbers are from the platform's own streaming runtime on the four test blocks, with labels opened only after every step was scored.
 
 \subsection{RQ1: Detection}
-\textbf{Model comparison (v3).} Fig.~\ref{fig:bench} compares nine models. Five of the six supervised models lie within 0.02 alarm F1 of each other (0.67--0.69) with 0.15--0.25 false alarms per house-day, extra trees is slightly worse (0.66, 0.47), and the unsupervised baselines are far behind in either F1 or false alarms: the statistical baseline and Isolation Forest raise 2.87 and 3.73 false alarms per house-day, the one-class SVM 0.38 at F1 0.51. We kept XGBoost; its trees give exact SHAP values.
+\textbf{Model comparison (v3).} Fig.~\ref{fig:bench} compares nine models. Five of the six supervised models lie within 0.02 alarm F1 of each other (0.67--0.69) with 0.15--0.25 false alarms per house-day, extra trees is slightly worse (0.66, 0.47), and the unsupervised baselines are far behind in either F1 or false alarms: the statistical baseline and Isolation Forest raise 2.87 and 3.73 false alarms per house-day, the one-class SVM 0.38 at F1 0.51. We kept XGBoost, and the reason is not accuracy: random forest has the highest alarm F1 (0.69 against 0.68). XGBoost's alarms are the most precise of the six (0.98) and it raises 0.16 false alarms per house-day, against 0.23 for random forest and 0.47 for extra trees. LightGBM, at 0.15, is equivalent, and we do not claim XGBoost beats it. XGBoost's trees give exact SHAP values for every alarm, its weights load from a JSON file with no pickle at run time, and missing readings need no imputation.
 
 \begin{figure}[t]
 \centering

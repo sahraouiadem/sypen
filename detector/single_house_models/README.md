@@ -9,6 +9,9 @@ models; the other four are described by their saved results and re-fitted by `sc
 Source: the ML team's repository `eya-ayedi-17/PES-energymindv3_teammate`, commit `e1a59cd` (scripts and saved models copied unchanged,
 plus our scoring and report scripts 23a, 23b, 23, 24).
 
+The platform runs XGBoost. The reasons, and what the comparison does not show, are in
+[docs/report/why-xgboost.md](../../docs/report/why-xgboost.md).
+
 ## What they do
 
 - **Input:** the house's smart meter (U, I, P, Q, S, PF per phase; PV, battery and inverter values on the four PV houses) and the

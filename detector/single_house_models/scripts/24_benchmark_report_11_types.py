@@ -37,12 +37,12 @@ SHORT = {"xgboost": "XGB", "hist_gb": "HistGB", "random_forest": "RF", "lightgbm
 RES = json.loads((MODELS / "single_house" / "results_11_types.json").read_text())
 R = {a: RES[a] for a in ALGOS}
 L11 = RES["labels"]
-ORDER = sorted(ALGOS, key=lambda a: -R[a]["overall"]["val_macro_f1"])
-BEST = ORDER[0]
-ORDER = sorted(ALGOS, key=lambda a: -R[a]["overall"]["val_macro_f1"])
+# The model we use is XGBoost (section 6b gives the reasons); it is listed first, the others follow by validation score.
+BEST = "xgboost" if "xgboost" in ALGOS else max(ALGOS, key=lambda a: R[a]["overall"]["val_macro_f1"])
+ORDER = [BEST] + sorted((a for a in ALGOS if a != BEST), key=lambda a: -R[a]["overall"]["val_macro_f1"])
 o = {a: R[a]["overall"] for a in ALGOS}
 NF = len(joblib.load(MODELS / "single_house" / f"{BEST}.joblib")["features"])
-DIS = R[BEST]["disabled_labels"]                     # disabled types of the recommended model
+DIS = R[BEST]["disabled_labels"]                     # disabled types of the model we use
 DIS_ANY = sorted({l for a in ALGOS for l in R[a]["disabled_labels"]})
 
 # ------------------------------------------------------------------ figures (single series, one hue)
@@ -91,8 +91,8 @@ b = o[BEST]
 S.append(Paragraph("EnergyMind Tunisia: anomaly-detection model benchmark", s_title))
 S.append(Paragraph(f"{ {2: 'Two', 6: 'Six'}.get(len(ALGOS), len(ALGOS)) } machine-learning models, each using ONE house and its transformer measurements "
                    "(no neighbouring houses), on the simulated Tunisian low-voltage network. Scores are over the 11 anomaly types the platform reports.", s_sub))
-S.append(box(f"<b>Result.</b> <b>{NAME[BEST]}</b> is the recommended model (best validation macro F1, "
-             f"{b['val_macro_f1']:.3f}). On the untouched test set it finds {b['detect_recall']*100:.1f} % of the anomalous "
+S.append(box(f"<b>Result.</b> <b>{NAME[BEST]}</b> is the model we use (chosen for its precise alarms, exact explanations and pickle-free export, section 6b; "
+             f"validation macro F1 {b['val_macro_f1']:.3f}). On the untouched test set it finds {b['detect_recall']*100:.1f} % of the anomalous "
              f"time steps with {b['detect_precision']*100:.1f} % precision, names the right anomaly type with a macro F1 of "
              f"{b['macro_f1']:.3f} (11 anomaly types), and raises {b['false_alarms_per_house_day']:.3f} false alarms per house-day "
              f"(one every {1 / max(b['false_alarms_per_house_day'], 1e-9):.0f} days per house). "
@@ -140,7 +140,7 @@ for a in ORDER:
                  f"{x['event_precision_macro']:.3f}", f"{x['false_alarms_per_house_day']:.3f}", f"{x['event_vs_sensor_acc']:.3f}",
                  f"{x['fit_seconds']:.0f}"])
 S.append(table(rows, [30 * mm] + [14 * mm] * 10, extra=[("BACKGROUND", (0, 1), (-1, 1), LIGHT)], num_from=1, valign="MIDDLE"))
-S.append(Paragraph("Rows in order of validation score; the first row is the recommended model. Event recall and event "
+S.append(Paragraph("The first row is the model we use; the others follow in order of validation score. Event recall and event "
                    "precision are macro averages over the anomaly types.", s_cap))
 
 BL = pd.read_csv(REPORTS / "baselines.csv", index_col=0).to_dict(orient="index")
@@ -163,7 +163,7 @@ S.append(KeepTogether([Paragraph("3b. Baselines: the Phase 1 model families", s_
                              extra=[("BACKGROUND", (0, len(rows) - 1), (-1, len(rows) - 1), LIGHT)])]))
 
 S.append(KeepTogether([Paragraph("4. Figures", s_h), Image(str(FIGS / f"bench_macro_f1{TAG}.png"), width=160 * mm, height=160 * mm * 2.3 / 6.3),
-                       Paragraph(f"Figure 1. Macro F1 on the test set. Dark = recommended model ({NAME[BEST]})."
+                       Paragraph(f"Figure 1. Macro F1 on the test set. Dark = the model we use ({NAME[BEST]})."
                                  + (" The axis does not start at 0, to show the differences." if len(ALGOS) > 3 else ""), s_cap)]))
 S.append(KeepTogether([Image(str(FIGS / f"bench_false_alarms{TAG}.png"), width=160 * mm, height=160 * mm * 2.3 / 6.3),
                        Paragraph("Figure 2. False-alarm episodes on normal data.", s_cap)]))
@@ -200,10 +200,30 @@ for l in L11:
                  "–" if off else f"{p['recall']:.3f}", "–" if off else f"{p['f1']:.3f}", f"{p['support']:,}",
                  f"{e.get('events', '–')}", f"{e['event_recall']:.2f}" if e and not off else "–",
                  f"{e['event_precision']:.2f}" if e and not off and e.get('event_precision') == e.get('event_precision') else "–"])
-S.append(KeepTogether([Paragraph(f"6. Detail of the recommended model: {NAME[BEST]}", s_h),
+S.append(KeepTogether([Paragraph(f"6. Detail of the model we use: {NAME[BEST]}", s_h),
                        table(rows, [50 * mm, 17 * mm, 17 * mm, 15 * mm, 19 * mm, 15 * mm, 18 * mm, 19 * mm], num_from=1),
                        Paragraph("Events are distinct injected events (one on several houses counts once). Median detection delay is 0 h: when an event is detected, its first "
                                  "observable step is already flagged.", s_cap)]))
+
+others = [a for a in ORDER if a != BEST]
+fa = ", ".join(f"{NAME[a]} {o[a]['false_alarms_per_house_day']:.3f}" for a in others)
+ahead = [a for a in others if o[a]["macro_f1"] >= o[BEST]["macro_f1"] - 5e-4]
+prec_top = all(o[BEST]["detect_precision"] >= o[a]["detect_precision"] for a in others)
+S.append(KeepTogether([Paragraph(f"6b. Why {NAME[BEST]}", s_h)] + [Paragraph(t, s_bul, bulletText="•") for t in [
+    f"<b>Few false alarms, precise alarms.</b> Every alarm starts an investigation and may reach a person. {NAME[BEST]} raises "
+    f"{o[BEST]['false_alarms_per_house_day']:.3f} false alarms per house-day (others: {fa}) and its alarms are "
+    f"{o[BEST]['detect_precision'] * 100:.1f} % precise" + (", the highest of the models compared." if prec_top else "."),
+    "<b>Exact explanations.</b> Tree ensembles give exact SHAP values, so each alarm carries the features behind it (section 7b).",
+    "<b>No pickle at run time.</b> XGBoost saves its trees as JSON text; the platform loads the weights from that file and never unpickles one.",
+    "<b>Gaps handled natively.</b> Meter dropouts leave missing readings; XGBoost routes a missing value down a learned branch, with no imputation.",
+    "<b>Improved with a fixed protocol.</b> The ML team's improvement work (duration features, plain cross-entropy) was done on XGBoost and kept "
+    "or dropped by rules written before the experiments, on validation blocks only.",
+    "<b>Not the most accurate on macro F1.</b> "
+    + (", ".join(f"{NAME[a]} {o[a]['macro_f1']:.3f}" for a in ahead) + f" reach at least {NAME[BEST]}'s {o[BEST]['macro_f1']:.3f}; "
+       if ahead else f"No other model is ahead of {NAME[BEST]}'s {o[BEST]['macro_f1']:.3f}; ")
+    + "differences below about 0.01 are not significant (section 8), and on validation "
+    + ", ".join(f"{NAME[a]} scores {o[a]['val_macro_f1']:.3f}" for a in others if o[a]["val_macro_f1"] > o[BEST]["val_macro_f1"])
+    + f" against {o[BEST]['val_macro_f1']:.3f}. The choice rests on false alarms, precision and engineering, not on a clear accuracy win."]]))
 
 LA = pd.read_csv(REPORTS / "leakage_audit.csv")
 used, rem = LA[LA.feature_set.str.startswith("single")], LA[LA.feature_set.str.startswith("removed")]

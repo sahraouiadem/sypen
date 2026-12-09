@@ -16,4 +16,4 @@ The platform measures the detector again with its own scripts on the test blocks
 serves a bundle only if its leakage audit, run once per bundle, is clean and matches the model (`detector/bundle/leakage_audit.json`). The training and injection
 code is in `detector/training/scripts`.
 
-Code and data behind these reports: `detector/single_house_models/` (the six models), `detector/improve_xgb/` (the improved XGBoost the platform runs) and `detector/anomaly_injection/` (the injection and its catalogues).
+Why the platform runs XGBoost: [../report/why-xgboost.md](../report/why-xgboost.md). Code and data behind these reports: `detector/single_house_models/` (the six models), `detector/improve_xgb/` (the improved XGBoost the platform runs) and `detector/anomaly_injection/` (the injection and its catalogues).
