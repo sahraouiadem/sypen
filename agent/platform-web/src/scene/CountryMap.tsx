@@ -5,6 +5,7 @@ import { useEffect, useMemo } from "react";
 import * as THREE from "three";
 import { CITIES, FEEDER_GOV, govAreas, project, type Gov, type Pt } from "@/lib/geo";
 import { C } from "./palette";
+import Settlements from "./Settlements";
 
 type Geo = { features: { geometry: { type: string; coordinates: number[][][][] | number[][][] } }[] };
 const DEPTH = 0.6;
@@ -49,7 +50,8 @@ function Cells({ rings, interactive, hover, focus, onHover, onPick }: CellProps 
 }
 
 /** The country, extruded a little, with its outline and the cities. The outline is a small public-domain file. */
-export default function CountryMap({ labels, cells }: { labels: boolean; cells?: CellProps }) {
+/** `towns`: the houses and buildings drawn over the whole country (frontend only), shown at country level. */
+export default function CountryMap({ labels, cells, towns = false }: { labels: boolean; cells?: CellProps; towns?: boolean }) {
   const q = useQuery({ queryKey: ["tunisia"], queryFn: loadGeo, staleTime: Infinity, retry: 1 });
   const parts = useMemo(() => {
     const g = q.data;
@@ -78,6 +80,7 @@ export default function CountryMap({ labels, cells }: { labels: boolean; cells?:
       {/* a screen-width outline would cross the houses once zoomed in: drawn only at country / region level */}
       {labels && parts.lines.map((pts, i) => <Line key={i} points={pts} color={C.outline} lineWidth={1.6} />)}
       {labels && cells && <Cells rings={parts.rings} {...cells} />}
+      {towns && <Settlements rings={parts.rings} />}
       {CITIES.map((c) => {
         const [x, y] = project(c.lon, c.lat);
         return (

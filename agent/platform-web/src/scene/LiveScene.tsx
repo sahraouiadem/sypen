@@ -131,7 +131,7 @@ export default function LiveScene({ feeder, feederError, power, info, level, onL
         <directionalLight position={[30, 60, 20]} intensity={1.6} />
         <Rig goal={goal} reduced={reduced} />
         <Redraw deps={[power, info, hovered, level, selected, active, overGov?.gov.name, region]} />
-        <CountryMap labels={far} cells={{ interactive: level === "tunisia", hover: overGov?.gov ?? null, focus: level === "region" ? focus : null, onHover: onHoverGov, onPick: pickGov }} />
+        <CountryMap labels={far} towns={level === "tunisia"} cells={{ interactive: level === "tunisia", hover: overGov?.gov ?? null, focus: level === "region" ? focus : null, onHover: onHoverGov, onPick: pickGov }} />
         <Marker visible={far} reduced={reduced} size={level === "tunisia" ? 6 : 1} onHover={onHoverGov} onPick={pickGov} />
         {layout && (
           <group key={region.name} position={seatOf(region)} scale={S} visible={level !== "tunisia"}>
