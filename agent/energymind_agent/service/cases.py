@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 import energymind_contracts as c
 
+from ..case.lead import lead_for
 from .operator import ALL_STATES, _origin
 
 
@@ -27,6 +28,18 @@ def audience_of(kinds, acfg: dict) -> str:
     if not found:
         return acfg["undecided"]
     return found.pop() if len(found) == 1 else acfg["mixed"]
+
+
+def model_check(st: dict) -> dict | None:
+    """What the investigation found about the detector's own suspect: the check that tests it confirmed it, contradicted
+    it, has not run yet, or no check can test that suspect. Read from the case state (case/lead.py); None = no suspect."""
+    suspect = st.get("model_suspect")
+    if not suspect:
+        return None
+    lead = lead_for(suspect)
+    result = ("no_check" if lead is None else "confirmed" if st.get("model_confirmed")
+              else "contradicted" if st.get("model_disagrees") else "not_tested")
+    return {"suspect": suspect, "check": lead.check if lead else None, "result": result}
 
 
 def incident_rows(engine, store, pcfg: dict) -> list[dict]:
@@ -54,6 +67,6 @@ def incident_rows(engine, store, pcfg: dict) -> list[dict]:
             "pending": len(res.pending_approval_action_hashes), "checks_used": res.checks_used,
             "llm_calls": res.llm_calls_used, "updated_at": res.updated_at.isoformat(),
             "causes": causes, "audience": audience_of(causes.get("supported", []), pcfg["audience"]),
-            "laws": st.get("law_screen") or {}, "footprint": st.get("footprint")})
+            "laws": st.get("law_screen") or {}, "footprint": st.get("footprint"), "model_check": model_check(st)})
     rows.sort(key=lambda x: x["updated_at"], reverse=True)
     return rows

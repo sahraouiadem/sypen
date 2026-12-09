@@ -22,7 +22,7 @@ import time
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
 
-from .cases import RequestReplyIn, audience_of, incident_rows
+from .cases import RequestReplyIn, audience_of, incident_rows, model_check
 from .evidence import last_version, load_case, load_impact
 from .series import house_series, transformer_series
 
@@ -218,6 +218,7 @@ def build_router(engine, store, audit, settings, require, ports, cfg_path: str |
                         if h.get("status") == "supported"})
         replies = store.customer_replies(iid)           # the customer's answer, as the operator sees it on the case
         return {**d, "trace": last_version(trace), "audience": audience_of(kinds, pcfg["audience"]),
+                "model_check": model_check(engine.snapshot(investigation_id) or {}),
                 "customer_reply": replies[-1] if replies else None, "customer_replies": replies}
 
     # ---------------- what customers ask STEG, and the operator's reply ----------------

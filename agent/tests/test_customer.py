@@ -166,6 +166,17 @@ def test_incident_rows_and_detail_carry_the_audience(with_case):
     assert rows and rows[0]["audience"] in ("steg", "customer", "both")
     d = with_case.get(f"/v1/platform/incidents/{rows[0]['investigation_id']}", headers=OPR).json()
     assert d["audience"] == rows[0]["audience"] and d["customer_reply"] is None
+    assert "model_check" in rows[0] and d["model_check"] == rows[0]["model_check"]   # beside the detector's confidence
+
+
+def test_the_model_check_says_whether_a_check_confirmed_the_detectors_suspect():
+    from energymind_agent.service.cases import model_check
+    assert model_check({}) is None                                                 # no suspect: nothing to say
+    lead = model_check({"model_suspect": "frozen_or_dropout"})
+    assert lead == {"suspect": "frozen_or_dropout", "check": "frozen_run", "result": "not_tested"}
+    assert model_check({"model_suspect": "frozen_or_dropout", "model_confirmed": True})["result"] == "confirmed"
+    assert model_check({"model_suspect": "frozen_or_dropout", "model_disagrees": True})["result"] == "contradicted"
+    assert model_check({"model_suspect": "sensor_bias"}) == {"suspect": "sensor_bias", "check": None, "result": "no_check"}
 
 
 # ---------------- the measured series ----------------

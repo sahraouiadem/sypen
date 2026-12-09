@@ -7,7 +7,7 @@ import { Async, Card, Chip, PageTitle, cx } from "@/components/ui";
 import { familyOf, headline, kindOf, phaseOf, PHASE_TEXT, urgency, URGENCY, who, type Kind } from "@/lib/domain";
 import { useGet } from "@/lib/hooks";
 import type { Incident } from "@/lib/types";
-import { actionName, ago, houseName, pct } from "@/lib/words";
+import { actionName, ago, houseName, modelCheckText, pct } from "@/lib/words";
 
 // the cause families, for filtering only (agent/contracts HYPOTHESIS_FAMILY)
 const ASSET = new Set(["pv_underperformance", "battery_charge_failure", "battery_discharge_failure"]);
@@ -72,7 +72,8 @@ export default function CasesPage() {
                     <td className="whitespace-nowrap px-4 py-3 font-medium">{who(r)}</td>
                     <td className="px-4 py-3"><Link className="hover:text-brand hover:underline" href={`/steg/case/?id=${encodeURIComponent(r.investigation_id)}`}>{headline(r)}</Link></td>
                     <td className="px-4 py-3"><KindChip kind={familyOf(r)} /></td>
-                    <td className="num px-4 py-3">{r.confidence == null ? "n/a" : pct(r.confidence)}</td>
+                    <td className="num whitespace-nowrap px-4 py-3">{r.confidence == null ? "n/a" : pct(r.confidence)}
+                      {r.model_check && (() => { const m = modelCheckText(r.model_check); return m && <span className="mt-1 block" title={m.long}><Chip tone={m.tone}>{m.short}</Chip></span>; })()}</td>
                     <td className="px-4 py-3 text-muted">{r.actions.slice(0, 2).map(actionName).join(", ") || "none"}</td>
                     <td className="px-4 py-3"><Chip tone={phaseOf(r) === "person" ? "warn" : phaseOf(r) === "closed" ? "ok" : "brand"}>{PHASE_TEXT[phaseOf(r)]}</Chip></td>
                     <td className="num whitespace-nowrap py-3 pl-4 pr-5 text-muted">{ago(r.updated_at)}</td>

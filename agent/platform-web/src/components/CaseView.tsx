@@ -10,7 +10,7 @@ import { familyOf, headline, kindOf, phaseOf, type Kind } from "@/lib/domain";
 import { useGet } from "@/lib/hooks";
 import { useMe } from "@/lib/session";
 import type { Actions, Detail, Incident, Trace } from "@/lib/types";
-import { ago, cap, causeName, houseName, LABELS, pct, sentence, toolSentence } from "@/lib/words";
+import { ago, cap, causeName, houseName, LABELS, modelCheckText, pct, sentence, toolSentence } from "@/lib/words";
 
 const SENTENCE_FOR: Record<Kind, string> = {
   unknown: "Too uncertain to act alone: the AI says it does not know and hands the case to a person.",
@@ -203,6 +203,11 @@ export default function CaseView({ id }: { id: string }) {
                 {conf == null
                   ? <p className="mt-2 text-[13px] text-muted">Not scored: a broken physical law opened this case, so no detector probability exists.</p>
                   : <div className="mt-3"><ConfidenceBar value={conf} tone={TONE[kind]} /></div>}
+                {(() => { const mc = det.model_check ?? row?.model_check; const m = mc && modelCheckText(mc); return m && (
+                  <div className="mt-3 rounded-lg border border-line bg-slate-50 px-3 py-2.5 text-[13px]">
+                    <p className="flex items-center gap-2"><span className="text-muted">Investigation</span><Chip tone={m.tone}>{m.short}</Chip></p>
+                    <p className="mt-1 leading-snug text-ink/80">{m.long}</p>
+                  </div>); })()}
                 <p className={cx("mt-3 text-[13px] leading-snug", kind === "unknown" ? "text-warn" : "text-ink/80")}>{SENTENCE_FOR[kind]}</p>
                 <dl className="mt-4 space-y-2 border-t border-line pt-4 text-[13px]">
                   <div className="grid grid-cols-[84px_1fr] gap-2"><dt className="text-muted">Detector</dt><dd>{conf == null ? "none ran" : `${(v as { model_version?: string }).model_version || "model"} · ${pct(conf)} ${(v.label ?? "").replaceAll("_", " ")}`}</dd></div>

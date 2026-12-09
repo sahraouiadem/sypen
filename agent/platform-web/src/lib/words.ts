@@ -15,6 +15,17 @@ export function causeName(name: string): string {
 }
 export const cap = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 
+/** The investigation's word on the detector's suspect, shown beside the detector's confidence. */
+export function modelCheckText(m: { suspect: string; check: string | null; result: string }) {
+  const sus = causeName(m.suspect), chk = (m.check ?? "").replaceAll("_", " ");
+  return {
+    confirmed: { short: "confirmed by a check", tone: "ok" as const, long: `The ${chk} check confirmed the detector's suspect (${sus}).` },
+    contradicted: { short: "contradicted by a check", tone: "danger" as const, long: `The ${chk} check contradicted the detector's suspect (${sus}). A person decides.` },
+    not_tested: { short: "not checked yet", tone: "neutral" as const, long: `The ${chk} check that tests the detector's suspect (${sus}) has not run yet.` },
+    no_check: { short: "no check can test it", tone: "neutral" as const, long: `No check on this feeder can test the detector's suspect (${sus}): the number is the detector's alone.` },
+  }[m.result] ?? null;
+}
+
 const LAWS: Record<string, string> = {
   L1: "Ohm's law at the meter", L2: "Power triangle", L3: "Frequency agreement", L4: "Kirchhoff, active power",
   L5: "Kirchhoff, reactive power", L6: "Cable voltage drop", L7: "Voltage sensitivity", L8: "Energy register",

@@ -9,7 +9,11 @@ export type Incident = {
   checks_used: number; llm_calls: number; updated_at: string;
   causes: { supported?: string[]; open?: string[]; eliminated?: string[] };
   audience?: Audience;
+  model_check?: ModelCheck | null;
 };
+
+// what the investigation found about the detector's own suspect (service/cases.py model_check)
+export type ModelCheck = { suspect: string; check: string | null; result: "confirmed" | "contradicted" | "not_tested" | "no_check" };
 
 export type Feeder = {
   source: string; snapshot?: string; trafo_bus?: string | null;
@@ -64,6 +68,7 @@ export type Detail = {
   verdict: { node_id?: string; label?: string; confidence?: number; explanation?: string;
     window?: { detector?: { types?: string[]; suggests?: string } } };
   verdicts: { node_id: string }[];
+  model_check?: ModelCheck | null;
   law_screen?: Record<string, string> | null; law_report?: { results?: { law_id: string; status: string }[] } | null;
   checks_run?: { check_id: string; outcome?: string; note?: string }[]; decisions: Record<string, { outcome?: string; reason?: string }>; executed: string[];
   attribution?: { method: string | null; items: ([string, number] | { feature: string; contribution: number })[]; limits?: string[] } | null;
