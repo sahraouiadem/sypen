@@ -82,7 +82,7 @@ export default function Neighbourhood({ layout, status, power, hovered, selected
     const t = clock.elapsedTime;
     layout.houses.forEach((h, i) => {
       const s = status[h.house];
-      if (!s || s === "ok" || detail === h.house) { tmp.scale.setScalar(0); tmp.position.set(0, -20, 0); }
+      if (!s || s === "ok" || s === "off" || detail === h.house) { tmp.scale.setScalar(0); tmp.position.set(0, -20, 0); }
       else {
         const k = reduced ? 0.4 : ((t * 0.55 + i * 0.37) % 1);
         tmp.position.set(h.pos[0], 0.9, h.pos[1]); tmp.scale.setScalar(1 + k * 1.15);

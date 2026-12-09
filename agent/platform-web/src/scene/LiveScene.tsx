@@ -21,13 +21,17 @@ const TUNIS_W = new THREE.Vector3(TUNIS[0], DEPTH, -TUNIS[1]);
 
 type Goal = { pos: [number, number, number]; look: [number, number, number] };
 
+/** Where a region's neighbourhood stands: FDR-1 at Tunis, any other one at its governorate seat. */
+function seatOf(g: Gov): [number, number, number] {
+  if (g.name === FEEDER_GOV.name) return [TUNIS_W.x, DEPTH, TUNIS_W.z];
+  const [x, y] = project(g.lon, g.lat);
+  return [x, DEPTH, -y];
+}
+
 function goalFor(level: Level, layout: Layout | null, house: string | null, focus: Gov): Goal {
   if (level === "tunisia") return { look: [CENTRE[0], 0, -CENTRE[1]], pos: [CENTRE[0], 112, -CENTRE[1] + 48] };
-  const base: [number, number, number] = [TUNIS_W.x, DEPTH, TUNIS_W.z];
-  if (level === "region") {                  // the governorate that was picked (the feeder's own, by default)
-    const [fx, fy] = project(focus.lon, focus.lat);
-    return { look: [fx, DEPTH, -fy], pos: [fx, 11, -fy + 6.5] };
-  }
+  const base = seatOf(focus);
+  if (level === "region") return { look: base, pos: [base[0], 11, base[2] + 6.5] };
   if (!layout) return { look: base, pos: [base[0], 11, base[2] + 6.5] };
   const R = layout.radius * S;
   if (level === "neighbourhood") return { look: base, pos: [base[0], R * 1.75 + 0.7, base[2] + R * 1.2 + 0.4] };
@@ -78,30 +82,31 @@ export const LEVELS: [Level, string][] = [["tunisia", "Tunisia"], ["region", "Re
 type Props = {
   feeder: Feeder | null; feederError: string | null; power: Record<string, number>; info: Record<string, HouseInfo>;
   level: Level; onLevel: (l: Level) => void; selected: string | null; onSelect: (h: string | null) => void; onOpen: (h: string) => void;
+  /** the region the operator works on (FDR-1's own, Tunis, when the page opens) */
+  region: Gov; onRegion: (g: Gov) => void;
   feederName?: string; height?: number; onReady?: () => void;
 };
 
-export default function LiveScene({ feeder, feederError, power, info, level, onLevel, selected, onSelect, onOpen, feederName = "FDR-1", height = 560, onReady }: Props) {
+export default function LiveScene({ feeder, feederError, power, info, level, onLevel, selected, onSelect, onOpen, region, onRegion, feederName = "FDR-1", height = 560, onReady }: Props) {
   const reduced = useReducedMotion();
   const [wrap, active] = useOnScreen<HTMLDivElement>();
   const [hovered, setHovered] = useState<string | null>(null);
   const layout = useMemo(() => (feeder && feeder.houses.length ? layoutFeeder(feeder) : null), [feeder]);
   const powerRef = useRef<Record<string, number>>({});
   useEffect(() => { powerRef.current = power; }, [power]);
-  const status = useMemo(() => Object.fromEntries(Object.entries(info).map(([h, i]) => [h, i.status])) as Record<string, Status>, [info]);
+  const live = region.name === FEEDER_GOV.name;
+  // another region has no data: its neighbourhood is FDR-1's drawing, every house grey, never FDR-1's statuses or power
+  const status = useMemo(() => (live ? Object.fromEntries(Object.entries(info).map(([h, i]) => [h, i.status]))
+    : Object.fromEntries((layout?.houses ?? []).map((h) => [h.house, "off"]))) as Record<string, Status>, [info, live, layout]);
+  const noPower = useRef<Record<string, number>>({});
   const near = level === "neighbourhood" || level === "house";
-  const [picked, setPicked] = useState<Gov | null>(null);          // a governorate the operator chose (the feeder's own until then)
   const [overGov, setOverGov] = useState<{ gov: Gov; x: number; y: number } | null>(null);
-  const focus = near || !picked ? FEEDER_GOV : picked;
+  const focus = region;
   const goal = useMemo(() => goalFor(level, layout, selected, focus), [level, layout, selected, focus]);
   const far = level === "tunisia" || level === "region";
   const onHoverGov = (g: Gov | null, at?: { x: number; y: number }) => setOverGov(g && at ? { gov: g, ...at } : null);
-  // only the region of FDR-1 is live: it flies in; any other one gets its card (frontend only, never data)
-  const pickGov = (g: Gov) => {
-    setOverGov(null);
-    if (g.name === FEEDER_GOV.name) { setPicked(null); onLevel("neighbourhood"); }
-    else { setPicked(g); onLevel("region"); }
-  };
+  // the operator chooses the region to work on and flies into its neighbourhood; only FDR-1's, in Tunis, is live
+  const pickGov = (g: Gov) => { setOverGov(null); onSelect(null); onRegion(g); onLevel("neighbourhood"); };
 
   const tip = (h: string): ReactNode => {
     const i = info[h];
@@ -125,14 +130,14 @@ export default function LiveScene({ feeder, feederError, power, info, level, onL
         <hemisphereLight args={["#ffffff", "#b9c8dc", 1.35]} />
         <directionalLight position={[30, 60, 20]} intensity={1.6} />
         <Rig goal={goal} reduced={reduced} />
-        <Redraw deps={[power, info, hovered, level, selected, active, overGov?.gov.name, picked]} />
+        <Redraw deps={[power, info, hovered, level, selected, active, overGov?.gov.name, region]} />
         <CountryMap labels={far} cells={{ interactive: level === "tunisia", hover: overGov?.gov ?? null, focus: level === "region" ? focus : null, onHover: onHoverGov, onPick: pickGov }} />
         <Marker visible={far} reduced={reduced} size={level === "tunisia" ? 6 : 1} onHover={onHoverGov} onPick={pickGov} />
         {layout && (
-          <group position={[TUNIS_W.x, TUNIS_W.y, TUNIS_W.z]} scale={S} visible={level !== "tunisia"}>
-            <Neighbourhood layout={layout} status={status} power={powerRef} hovered={hovered} selected={selected} detail={level === "house" ? selected : null}
-              reduced={reduced} showLabels={near} onHover={setHovered} pv={{}}
-              onPick={(h) => { onSelect(h); onLevel("house"); }} tip={tip} />
+          <group key={region.name} position={seatOf(region)} scale={S} visible={level !== "tunisia"}>
+            <Neighbourhood layout={layout} status={status} power={live ? powerRef : noPower} hovered={live ? hovered : null} selected={live ? selected : null}
+              detail={live && level === "house" ? selected : null} reduced={reduced} showLabels={near && live} onHover={live ? setHovered : () => {}} pv={{}}
+              onPick={(h) => { if (live) { onSelect(h); onLevel("house"); } }} tip={tip} />
           </group>
         )}
       </Canvas>
@@ -141,7 +146,7 @@ export default function LiveScene({ feeder, feederError, power, info, level, onL
       <div className="absolute left-3 top-3 flex items-center gap-2">
         <div role="group" aria-label="Zoom level" className="flex rounded-lg border border-line bg-white/95 p-0.5 text-[12.5px] shadow-card backdrop-blur">
           {LEVELS.map(([l, text]) => (
-            <button key={l} type="button" disabled={l === "house" && !selected} aria-pressed={level === l} onClick={() => onLevel(l)}
+            <button key={l} type="button" disabled={l === "house" && (!selected || !live)} aria-pressed={level === l} onClick={() => onLevel(l)}
               className={cx("rounded-md px-3 py-1.5 font-medium transition-colors", level === l ? "bg-brand text-white" : "text-ink hover:bg-slate-100", "disabled:text-slate-300 disabled:hover:bg-transparent")}>{text}</button>
           ))}
         </div>
@@ -155,7 +160,7 @@ export default function LiveScene({ feeder, feederError, power, info, level, onL
       {overGov && level === "tunisia" && (
         <div role="tooltip" className="pointer-events-none absolute z-10 rounded-lg bg-white px-3 py-2 text-[12px] shadow-pop" style={{ left: Math.min(overGov.x + 14, 9999), top: overGov.y + 14 }}>
           <p className="text-[13px] font-semibold">{overGov.gov.name}</p>
-          <p className="text-muted">{overGov.gov.name === FEEDER_GOV.name ? `Live: feeder ${feederName}. Click to fly in.` : "Not connected to live data in this demo."}</p>
+          <p className="text-muted">{overGov.gov.name === FEEDER_GOV.name ? `Live: feeder ${feederName}. Click to work here.` : "No live data in this demo: click to see its neighbourhood, greyed."}</p>
         </div>
       )}
       {far && (
@@ -163,18 +168,18 @@ export default function LiveScene({ feeder, feederError, power, info, level, onL
           Governorate boundaries are approximate: the area nearest each governorate seat, cut to the country outline.
         </p>
       )}
-      {level === "region" && focus.name !== FEEDER_GOV.name && (
-        <div role="status" className="absolute left-1/2 top-1/2 mt-8 w-[300px] -translate-x-1/2 rounded-xl border border-line bg-white p-4 text-[13px] shadow-pop">
-          <p className="font-semibold">{focus.name} &mdash; not connected to live data in this demo</p>
-          <p className="mt-1 text-[12px] text-muted">Frontend only: this demo streams one feeder, {feederName}, in {FEEDER_GOV.name}. Nothing is shown here for {focus.name} because no service holds its data.</p>
-          <button type="button" onClick={() => { setPicked(null); onLevel("tunisia"); }} className="mt-3 rounded-lg border border-line px-3 py-1.5 text-[12.5px] font-medium hover:bg-slate-50">Back to Tunisia</button>
-        </div>
-      )}
-      {level === "region" && focus.name === FEEDER_GOV.name && (
+      {level === "region" && (
         <button type="button" onClick={() => onLevel("neighbourhood")}
           className="absolute left-1/2 top-1/2 mt-9 -translate-x-1/2 rounded-lg bg-brand px-3 py-1.5 text-[12.5px] font-semibold text-white shadow-pop hover:bg-[#174fb0]">
-          Feeder {feederName}{feeder ? ` · ${feeder.houses.length} houses` : ""}
+          {live ? `Feeder ${feederName}${feeder ? ` · ${feeder.houses.length} houses` : ""}` : `${focus.name} neighbourhood · no live data`}
         </button>
+      )}
+      {!live && near && (
+        <div role="status" className="absolute inset-x-3 top-14 mx-auto max-w-md rounded-xl border border-line bg-white/95 p-3.5 text-[12.5px] shadow-pop">
+          <p className="font-semibold text-ink">{focus.name}: no live data in this demo</p>
+          <p className="mt-1 text-muted">Frontend only: an illustration drawn with FDR-1&rsquo;s layout, every house greyed. No meter, case or reading of {focus.name} reaches the platform. The stream runs on one feeder, {feederName}, in {FEEDER_GOV.name}.</p>
+          <button type="button" onClick={() => pickGov(FEEDER_GOV)} className="mt-2.5 rounded-lg bg-brand px-3 py-1.5 text-[12.5px] font-semibold text-white hover:bg-[#174fb0]">Back to {FEEDER_GOV.name}, live</button>
+        </div>
       )}
       {near && layout && !layout.graph && (
         <p className="absolute bottom-12 left-3 max-w-sm rounded-lg bg-white/95 px-3 py-2 text-[12px] text-muted shadow-card">
@@ -187,6 +192,7 @@ export default function LiveScene({ feeder, feederError, power, info, level, onL
         </p>
       )}
       <ul className="absolute bottom-3 left-3 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg bg-white/95 px-3 py-1.5 text-[12px] text-muted shadow-card" aria-label="Legend">
+        {!live && <li className="flex items-center gap-1.5"><span aria-hidden className="inline-block h-2 w-2 rounded-full bg-slate-300" />No live data</li>}
         <li className="flex items-center gap-1.5"><Dot tone="ok" />Normal</li>
         <li className="flex items-center gap-1.5"><Dot tone="warn" />Data problem / being checked</li>
         <li className="flex items-center gap-1.5"><Dot tone="danger" />Real grid event</li>

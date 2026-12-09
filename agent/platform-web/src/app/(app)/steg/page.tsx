@@ -13,6 +13,7 @@ import { useGet, useReducedMotion, useReplay } from "@/lib/hooks";
 import type { Feeder, Incident, TrafoSeries } from "@/lib/types";
 import { why } from "@/lib/api";
 import type { HouseInfo, Level } from "@/scene/LiveScene";
+import { FEEDER_GOV, type Gov } from "@/lib/geo";
 import dynamic from "next/dynamic";
 
 // the three.js scene is client-only and loads on its own
@@ -26,6 +27,9 @@ export default function LivePage() {
   const trafo = useGet<TrafoSeries>("/v1/platform/transformer/series?hours=48", { refetchMs: 15000 });
   const [level, setLevel] = useState<Level>("tunisia");
   const [selected, setSelected] = useState<string | null>(null);
+  // the region the operator works on: always Tunis (FDR-1, the live feeder) when the page opens
+  const [region, setRegion] = useState<Gov>(FEEDER_GOV);
+  const live = region.name === FEEDER_GOV.name;
 
   // on opening the map starts on Tunisia and flies by itself to the neighbourhood (a jump when motion is reduced); the
   // first thing the operator does with the map stops it
@@ -79,7 +83,8 @@ export default function LivePage() {
   return (
     <>
       <PageTitle title="Live neighbourhood"
-        sub={<>Feeder FDR-1 · {feeder.data ? `${houses} houses` : "houses unknown"} · one MV/LV transformer. Hover a house for its status, click it to open it.</>}
+        sub={live ? <>{FEEDER_GOV.name} · feeder FDR-1 · {feeder.data ? `${houses} houses` : "houses unknown"} · one MV/LV transformer. Hover a house for its status, click it to open it.</>
+          : <>{region.name} · no live data in this demo. The figures, cases and charts on this page stay those of {FEEDER_GOV.name}, feeder FDR-1. <button type="button" className="font-medium text-brand hover:underline" onClick={() => { setSelected(null); setRegion(FEEDER_GOV); userLevel("neighbourhood"); }}>Back to {FEEDER_GOV.name}</button></>}
         right={
           <div className="grid w-full max-w-[720px] grid-cols-4 gap-3">
             <Kpi label="Emergencies" value={inc.data ? emergencies : "n/a"} tone={emergencies ? "danger" : "ok"} />
@@ -92,7 +97,8 @@ export default function LivePage() {
       <div className="grid grid-cols-[minmax(0,1fr)_380px] items-start gap-5">
         <Scene feeder={feeder.data ?? null} feederError={feeder.isError ? why(feeder.error) : feeder.data?.source?.startsWith("unavailable") ? feeder.data.source : null}
           power={power ?? {}} info={info} level={level} onLevel={userLevel} onReady={() => setReady(true)} selected={selected} onSelect={setSelected}
-          onOpen={(h) => router.push(`/steg/house/?h=${encodeURIComponent(h)}`)} height={600} />
+          onOpen={(h) => router.push(`/steg/house/?h=${encodeURIComponent(h)}`)} height={600}
+          region={region} onRegion={(g) => { stopIntro(); setRegion(g); }} />
         <div className="flex h-[600px] flex-col">
           <AlertsColumn rows={rows} error={inc.error} loading={inc.isPending} className="min-h-0 flex-1" />
           {earlier > 0 && <p className="mt-2 text-[12px] text-muted">This stream run only. Earlier runs&rsquo; cases are on the <Link className="text-brand hover:underline" href="/steg/cases/">Cases</Link> page.</p>}
