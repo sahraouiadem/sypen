@@ -185,13 +185,14 @@ class FeederData:
         return cal
 
     def maintenance(self, house: str, start: pd.Timestamp, end: pd.Timestamp) -> list[dict] | None:
-        """The calendar rows of `house` overlapping [start, end), compared in the grid's timezone; None: no calendar."""
+        """The calendar rows of `house` overlapping [start, end) (tz-aware), compared in the grid's timezone. None: no
+        calendar is known for this site (not "nothing planned")."""
         cal = self.calendar
         if cal is None:
             return None
         def local(s: pd.Series) -> pd.Series:
             return s.dt.tz_localize(self.tz) if s.dt.tz is None else s.dt.tz_convert(self.tz)
-        a, b = pd.Timestamp(start).tz_convert(self.tz), pd.Timestamp(end).tz_convert(self.tz)
+        a, b = pd.Timestamp(start).tz_convert(self.tz), pd.Timestamp(end).tz_convert(self.tz)   # naive: TypeError
         hit = cal[(cal["house_id"] == house) & (local(cal["start"]) < b) & (local(cal["end"]) > a)]
         return hit.to_dict("records")
 

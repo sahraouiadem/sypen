@@ -381,3 +381,30 @@ def test_live_the_replay_injection_changes_the_meter_but_not_the_check_meter(liv
     np.testing.assert_allclose(a.loc[w, "check_meter_energy_kwh"], b.loc[w, "check_meter_energy_kwh"])
     before = slice(pd.Timestamp("2018-08-19 22:15", tz=TZ), pd.Timestamp("2018-08-20 22:00", tz=TZ))
     np.testing.assert_allclose(a.loc[before, "P_TOT"], b.loc[before, "P_TOT"])
+
+
+def test_an_unreadable_calendar_table_means_no_calendar_not_a_broken_feeder(monkeypatch, caplog):
+    """A testbed database without testbed.maintenance_calendar (or any read error): no calendar is known (None), loudly."""
+    reader = FakeReader()
+    def table(relation):
+        raise RuntimeError(f'relation "{relation}" does not exist')
+    reader.table = table
+    monkeypatch.setattr(testbed_db, "PgReader", lambda *a, **k: reader)
+    monkeypatch.setattr(testbed_db, "role_dsn", lambda role: "postgresql://unused")
+    cfg = copy.deepcopy(CFG)
+    cfg["channels"] = {"map": MAP, "derived": {}, "net_of_pv": ["p"], "unused_prefixes": [], "unused": []}
+    cfg["boundary"] = {"simulated": [], "map": {}}
+    cfg["measured"] = {"format": "postgres", "postgres": {}}
+    fd = FeederData(cfg, Path("."), pd.DataFrame({"house_id": ["n1", "n2"], "has_pv": [0, 1]}))
+    at = pd.Timestamp(T0).tz_convert(TZ)
+    with caplog.at_level("WARNING"):
+        assert fd.calendar is None and fd.maintenance("n1", at, at + STEP) is None
+    assert "maintenance_calendar" in caplog.text
+
+
+def test_the_calendar_relation_is_still_refused_by_r10_not_swallowed():
+    cfg = cfg_for()
+    cfg["never_read"] = [*cfg["never_read"], "*maintenance_calendar*"]
+    src = PostgresSource(cfg, Path("."), {"U_1"}, reader=FakeReader())
+    with pytest.raises(GroundTruthRefused):
+        src.maintenance_calendar()
