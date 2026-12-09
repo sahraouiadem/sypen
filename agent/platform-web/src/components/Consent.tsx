@@ -13,11 +13,11 @@ function useAnswer() {
   const qc = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  async function answer(granted: boolean) {
+  async function answer(granted: boolean): Promise<boolean> {
     setBusy(true); setErr(null);
-    try { await post(PATH, { granted }); qc.invalidateQueries({ queryKey: [PATH] }); }
-    catch (e) { setErr(why(e)); }
-    setBusy(false);
+    try { await post(PATH, { granted }); qc.invalidateQueries({ queryKey: [PATH] }); return true; }
+    catch (e) { setErr(why(e)); return false; }
+    finally { setBusy(false); }
   }
   return { busy, err, answer };
 }
@@ -28,11 +28,17 @@ const WHAT = [
   "What does not change: the anomaly detection on the network keeps running either way, and you always see your own readings.",
 ];
 
-/** The window a customer meets until they answer: may STEG look at their consumption? */
+// asked once per opening of the customer space (a page load), not again on every page change
+let askedThisVisit = false;
+
+/** The window a customer meets each time they open their space: may STEG look at their consumption? */
 export function ConsentGate() {
   const q = useGet<Consent>(PATH);
   const { busy, err, answer } = useAnswer();
-  const open = q.data?.status === "unanswered";
+  const [asked, setAsked] = useState(askedThisVisit);
+  const decide = async (granted: boolean) => { if (await answer(granted)) { askedThisVisit = true; setAsked(true); } };
+  const c = q.data;
+  const open = !!c && !asked;
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-navy/55 p-6 backdrop-blur-[2px]">
@@ -44,12 +50,13 @@ export function ConsentGate() {
         </div>
         <div id="consent-body" className="space-y-3 px-7 py-5 text-[14px] leading-relaxed">
           <ul className="space-y-2.5">{WHAT.map((t) => <li key={t} className="flex gap-2.5"><span aria-hidden className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-brand" />{t}</li>)}</ul>
-          <p className="text-[13px] text-muted">You can change your answer at any time on My home. Every answer is kept in the audit trail.</p>
+          {c.status !== "unanswered" && <p className="rounded-lg bg-slate-50 px-3 py-2 text-[13px]">Your current answer: <b>{c.status === "granted" ? "authorised" : "refused"}</b>{c.at ? `, given ${ago(c.at) || "just now"}` : ""}.</p>}
+          <p className="text-[13px] text-muted">We ask each time you open your space. You can also change your answer on My home. Every answer is kept in the audit trail.</p>
           {err && <p role="alert" className="text-[13px] text-danger">{err}</p>}
         </div>
         <div className="flex justify-end gap-3 border-t border-line px-7 py-4">
-          <Btn disabled={busy} onClick={() => answer(false)}>Refuse</Btn>
-          <Btn autoFocus variant="primary" disabled={busy} onClick={() => answer(true)}>Accept</Btn>
+          <Btn disabled={busy} onClick={() => decide(false)}>Refuse</Btn>
+          <Btn autoFocus variant="primary" disabled={busy} onClick={() => decide(true)}>Accept</Btn>
         </div>
       </div>
     </div>

@@ -17,10 +17,11 @@ const hhmm = (iso?: string) => (iso ? iso.slice(11, 16) : "");
 function Consumption() {
   const [range, setRange] = useState<Range>("24");
   const q = useGet<Series>(`/v1/customer/series?hours=${range}`, { refetchMs: 30000 });
-  const lines = useMemo(() => (q.data?.main_kw ? [{ label: "My consumption", values: q.data.main_kw, color: "#1d5fd1", fill: true }] : []), [q.data]);
+  const lines = useMemo(() => (q.data?.main_kw ? [{ label: "My consumption", values: q.data.main_kw, color: "#1d5fd1", fill: true },
+    ...(q.data.pv_kw ? [{ label: "My solar production", values: q.data.pv_kw, color: "#e8a317" }] : [])] : []), [q.data]);
   return (
     <Card>
-      <CardHead title="My consumption" note="Your own meter only." right={<Seg<Range> label="Time range" value={range} onChange={setRange} options={[["3", "3 h"], ["24", "24 h"], ["168", "7 days"]]} />} />
+      <CardHead title="My consumption" note={q.data?.pv_kw ? "Your own meter, and your solar panels." : "Your own meter only."} right={<Seg<Range> label="Time range" value={range} onChange={setRange} options={[["3", "3 h"], ["24", "24 h"], ["168", "7 days"]]} />} />
       <div className="p-4">
         <Async q={q} what="your consumption">{(d) => d.main_kw ? <TimeChart t={d.t} lines={lines} unit="kW" height={220} /> : <Unavailable what="your consumption" reason={d.missing.main ?? "the meter sent no power reading"} />}</Async>
       </div>

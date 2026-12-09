@@ -19,9 +19,14 @@ export default function HomeModel({ pv, battery, tint = "#f6dccd", ground = true
       {ground && <mesh position={[0, 0.05, 0]} rotation={[-Math.PI / 2, 0, 0]}><planeGeometry args={[24, 20]} /><meshStandardMaterial color={tint} roughness={1} /></mesh>}
       <mesh position={[0, 2.8, 0]}><boxGeometry args={[10, 5.6, 10]} /><meshStandardMaterial color={C.wall} roughness={0.9} /></mesh>
       <mesh geometry={roof} position={[0, 5.6, 0]}><meshStandardMaterial color={C.roof} roughness={0.85} /></mesh>
-      {pv && [-3.4, 0, 3.4].map((z) => (
-        <mesh key={z} position={[2.76, 7.48, z]} rotation={[0, 0, -tilt]}>
-          <boxGeometry args={[4.4, 0.12, 3]} /><meshStandardMaterial color={C.panel} roughness={0.35} metalness={0.3} />
+      {pv && (
+        <mesh position={[2.7, 7.42, 0]} rotation={[0, 0, -tilt]}>
+          <boxGeometry args={[4.9, 0.12, 10]} /><meshStandardMaterial color={C.panelFrame} roughness={0.4} metalness={0.6} />
+        </mesh>
+      )}
+      {pv && [-3.2, 0, 3.2].map((z) => (
+        <mesh key={z} position={[2.78, 7.5, z]} rotation={[0, 0, -tilt]}>
+          <boxGeometry args={[4.4, 0.18, 2.9]} /><meshStandardMaterial color={C.panel} emissive={C.panel} emissiveIntensity={0.35} roughness={0.25} metalness={0.45} />
         </mesh>
       ))}
       <mesh position={[0, 1.4, 5.05]}><boxGeometry args={[1.5, 2.8, 0.15]} /><meshStandardMaterial color={C.door} /></mesh>
