@@ -12,6 +12,7 @@ import { houseName } from "@/lib/words";
 import CountryMap, { DOT } from "./CountryMap";
 import RegionSearch from "./RegionSearch";
 import Neighbourhood from "./Neighbourhood";
+import { houseShort } from "@/lib/words";
 import { C, type Status } from "./palette";
 
 export type Level = "tunisia" | "region" | "neighbourhood" | "house";
@@ -207,6 +208,7 @@ export default function LiveScene({ feeder, feederError, power, info, level, onL
             <li className="flex items-center gap-1.5"><span aria-hidden className="inline-block h-2 w-2 rounded-full bg-slate-400" />No emergency</li>
             <li className="flex items-center gap-1.5"><Dot tone="danger" />Emergency</li>
             <li className="flex items-center gap-1.5"><span aria-hidden className="inline-block h-2 w-2 rounded-full" style={{ background: C.flowIn }} />Power flowing now</li>
+            {live && <li className="flex items-center gap-1.5"><span aria-hidden className="inline-block h-2 w-3 rounded-[2px]" style={{ background: C.panel }} />Solar panels{layout ? ` (${layout.houses.filter((h) => h.has_pv).map((h) => houseShort(h.house)).join(", ")})` : ""}</li>}
           </>
         )}
       </ul>
