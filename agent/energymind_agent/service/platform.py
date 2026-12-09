@@ -467,6 +467,28 @@ def build_router(engine, store, audit, settings, require, ports, cfg_path: str |
                                       | set(p.case_value.notes if p.case_value else [])),
                 "not_computable": [r["action"] for r in ranked if not r["value"]["computable"]]}
 
+    @r.get("/v1/platform/workorders/pending", dependencies=read)
+    def workorders_pending():
+        """Actions that send a person on site (they open a work order once approved) and wait for a decision, across
+        every case: the operator approves them from the work orders page."""
+        from ..case.field_actions import ACTIONS
+        out = []
+        for thread, _status, _deadline in store.list_investigations(["awaiting_approval"]):
+            try:
+                res = engine.resource(thread)
+            except Exception:  # noqa: BLE001 - a broken row never hides the others
+                continue
+            p, pending = res.proposal, set(res.pending_approval_action_hashes)
+            for a in (p.ranked_actions if p else []):
+                entry = ACTIONS.entries.get(a.action)
+                if a.action_hash in pending and entry is not None and entry.work_order is not None:
+                    out.append({"investigation_id": thread, "incident_id": p.incident_id, "version": p.incident_version,
+                                "action": a.action, "action_hash": a.action_hash, "title": a.title,
+                                "node_id": next((x.scope.node_id for x in p.proposed_actions if x.action_hash == a.action_hash), None),
+                                "work_order": a.work_order.model_dump(mode="json") if a.work_order else None,
+                                "created_at": p.created_at.isoformat() if getattr(p, "created_at", None) else None})
+        return {"pending": out}
+
     @r.get("/v1/platform/workorders", dependencies=read)
     def workorders(status: str | None = None, incident_id: str | None = None):
         from ..coordination import workorders as WO

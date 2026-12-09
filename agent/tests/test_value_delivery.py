@@ -226,6 +226,17 @@ def test_the_platform_lists_work_orders_and_says_what_is_ranked(svc):
     assert client.get("/v1/platform/actions/INV-NOPE-1", headers=OPR).status_code == 404
 
 
+def test_field_actions_waiting_for_approval_are_listed_until_approved(svc):
+    client, app, clock, approvals, res = svc
+    waiting = client.get("/v1/platform/workorders/pending", headers=OPR).json()["pending"]
+    [insp] = [w for w in waiting if w["action"] == "request_inspection"]
+    assert insp["investigation_id"] == res.investigation_id and insp["action_hash"] and insp["work_order"]["who"]
+    assert insp["node_id"] and all(w["action"] != "flag_sample" for w in waiting)     # only actions that send someone
+    approved_inspection(svc)
+    assert all(w["action_hash"] != insp["action_hash"]
+               for w in client.get("/v1/platform/workorders/pending", headers=OPR).json()["pending"])
+
+
 def test_the_pipeline_counts_what_the_stores_and_the_audit_hold(svc):
     client, app, clock, approvals, res = svc
     p = client.get("/v1/platform/pipeline", headers=OPR).json()
