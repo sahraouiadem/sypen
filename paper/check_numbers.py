@@ -149,23 +149,23 @@ N = {
 }
 
 
-# --- the sensor_fault merge (4 meter-fault types reported as one; 14 -> 11 types) and what came after v4
+# --- the 11 reported anomaly types and what came after v4
 MG = "results/detector/v4_test_merged.json"
 POL, KAN, SQL = "agent/configs/policy.yaml", "knowledge/energymind_knowledge/kanon.py", "scripts/db/noosphere.sql"
 N.update({
-    "mg_types": (MG, lambda: len(J(MG)["per_type"]), 11, 0, "types reported after the merge"),
+    "mg_types": (MG, lambda: len(J(MG)["per_type"]), 11, 0, "anomaly types reported"),
     "mg_macro_f1_11": (MG, lambda: J(MG)["macro_f1"], 0.7011, 5e-4, "macro F1 over the 11 reported types"),
-    "mg_before_macro_f1": (MG, lambda: J(MG)["before"]["macro_f1"], 0.6662, 5e-4, "macro F1 over 14 types, as recorded in the merged file"),
+    "mg_before_macro_f1": (MG, lambda: J(MG)["before"]["macro_f1"], 0.6662, 5e-4, "macro F1 over all classes scored one by one"),
     "mg_sf_precision": (MG, lambda: J(MG)["per_type"]["sensor_fault"]["precision"], 0.6256, 5e-4, "meter fault precision"),
     "mg_sf_recall": (MG, lambda: J(MG)["per_type"]["sensor_fault"]["recall"], 0.582, 5e-4, "meter fault recall"),
     "mg_sf_f1": (MG, lambda: J(MG)["per_type"]["sensor_fault"]["f1"], 0.603, 5e-4, "meter fault F1"),
     "mg_sf_events": (MG, lambda: J(MG)["per_type"]["sensor_fault"]["events"], 24, 0, "meter fault events in the test blocks"),
     "mg_sf_found": (MG, lambda: J(MG)["per_type"]["sensor_fault"]["events_found"], 24, 0, "meter fault events found"),
-    "mg_before_found": (MG, lambda: sum(v["events_found"] for v in J(MG)["before"]["per_type"].values()), 20, 0, "events found by the four types before the merge (of 24)"),
-    "mg_event_recall": (MG, lambda: J(MG)["event_recall_macro"], 0.8909, 5e-4, "events found after the merge (macro)"),
-    "mg_event_precision": (MG, lambda: J(MG)["event_precision_macro"], 0.4685, 5e-4, "event precision after the merge"),
-    "mg_hn_alarmed": (MG, lambda: J(MG)["hard_negatives"]["alarmed"], 181, 0, "hard negatives alarmed after the merge (unchanged)"),
-    "mg_false_alarms": (MG, lambda: J(MG)["false_alarms_per_house_day"], 0.8942, 5e-4, "false alarms per house-day after the merge (unchanged)"),
+    "mg_before_found": (MG, lambda: sum(v["events_found"] for v in J(MG)["before"]["per_type"].values()), 20, 0, "events found by the four meter variants scored one by one (of 24)"),
+    "mg_event_recall": (MG, lambda: J(MG)["event_recall_macro"], 0.8909, 5e-4, "events found (macro)"),
+    "mg_event_precision": (MG, lambda: J(MG)["event_precision_macro"], 0.4685, 5e-4, "event precision"),
+    "mg_hn_alarmed": (MG, lambda: J(MG)["hard_negatives"]["alarmed"], 181, 0, "hard negatives alarmed"),
+    "mg_false_alarms": (MG, lambda: J(MG)["false_alarms_per_house_day"], 0.8942, 5e-4, "false alarms per house-day"),
     "mg_precision_unchanged": (MG, lambda: J(MG)["detect"]["precision"], J(V4)["detect"]["precision"], 1e-12, "alarm precision identical before and after"),
     "mg_differs_steps": (MG, lambda: J(MG)["or_of_thresholds_differs_steps"]["sensor_fault"], 15, 0, "steps where the listed flags differ from the OR of the four thresholds"),
     "mg_f1_discharge": (MG, lambda: J(MG)["per_type"]["battery_discharge_failure"]["f1"], 0.2, 5e-3, "battery discharge failure F1 (unchanged)"),

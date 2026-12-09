@@ -1,0 +1,26 @@
+# The reports for the final submission
+
+Everything below is in this repository. Open the file; PDFs are rebuilt from the sources named in brackets.
+
+## The three deliverables
+
+| Report | File | Source |
+|---|---|---|
+| Architecture report (35 pages) | [EnergyMind_Architecture.pdf](architecture/EnergyMind_Architecture.pdf) | [EnergyMind_Architecture.html](architecture/EnergyMind_Architecture.html) |
+| Model benchmark, 11 anomaly types | [EnergyMind_model_benchmark_final.pdf](ml/EnergyMind_model_benchmark_final.pdf) | `detector/training/scripts/15_final_benchmark.py`, `results/detector/` |
+| Research paper (7 pages) | [main.pdf](../paper/main.pdf) | [main.tex](../paper/main.tex), numbers in [NUMBERS.md](../paper/NUMBERS.md) |
+
+## Written reports (Markdown)
+
+- [Workflow and escalation](report/workflow-and-escalation.md): one alarm from start to finish, who decides what, one live walk
+- [Privacy and cryptography](report/privacy-and-cryptography.md): what is shared, what never leaves, k-anonymity, signing, sealing, the ledger, alerts, limits
+- [Actions and value](report/actions-and-value.md): what a person can do, what it is worth, work orders
+- [Vault roles and demo reset](report/vault-roles-and-demo-reset.md): database roles, key mismatch, restoring the demo
+- [Bring your own data](report/bring-your-own-data.md): load your own readings and run the workflow
+
+## Data and model background
+
+- [Anomaly injection method (PDF)](ml/EnergyMind_anomaly_injection_method.pdf) and [injection validation](ml/02_injection_validation.md)
+- [Meters and data sources (PDF)](ml/EnergyMind_meters_and_data_sources.pdf)
+- [Explainability](ml/explainability.md) and [leakage audit](ml/leakage_audit.md)
+- [Dataset v3](ml/dataset_v3_README.md) and the [ML folder index](ml/README.md)

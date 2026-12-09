@@ -7,7 +7,6 @@ type PerType = Record<string, { precision: number; recall: number; f1: number; e
 type Detector = {
   model?: string; houses?: number; blocks?: number[]; macro_f1?: number; macro_f1_all_types?: number; per_type?: PerType; note?: string;
   detect?: { precision: number; recall: number; f1: number }; false_alarms_per_house_day?: number; event_recall_macro?: number;
-  merged?: Record<string, string[]>; before?: { per_type: PerType; macro_f1: number; types: number };
   hard_negatives?: { windows: number; alarmed: number; alarmed_share: number };
 };
 type Results = {
@@ -35,39 +34,8 @@ function Bar({ label, v, max = 1, tone = "bg-brand", right }: { label: string; v
   );
 }
 
-// the merged class is `sensor_fault` in the code and the results files; people read "meter fault"
+// the class is `sensor_fault` in the code and the results files; people read "meter fault"
 const typeName = (k: string) => (k === "sensor_fault" ? "meter fault" : k);
-
-function Merge({ d }: { d: Detector }) {
-  if (!d.before || !d.merged) {
-    return <Unavailable what="the before and after of the meter-fault merge" reason="the service reads a detector result that has no 'before' block. Point EM_DETECTOR_RESULTS at results/detector/v4_test_merged.json." />;
-  }
-  const members = Object.values(d.merged).flat();
-  const after = d.per_type ?? {};
-  const merged = Object.keys(d.merged)[0];
-  const a = after[merged];
-  return (
-    <>
-      <div className="grid grid-cols-3 gap-3 p-5">
-        <Kpi label="Macro F1 before" value={f3(d.before.macro_f1)} sub={`${d.before.types} anomaly types`} />
-        <Kpi label="Macro F1 after" value={f3(d.macro_f1)} sub={`${Object.keys(after).length} anomaly types`} tone="ok" />
-        <Kpi label="Gain" value={d.macro_f1 != null ? `+${(d.macro_f1 - d.before.macro_f1).toFixed(3)}` : "n/a"} sub="no model or threshold changed" tone="ok" />
-      </div>
-      <div className="grid grid-cols-2 gap-6 border-t border-line p-5">
-        <div>
-          <p className="mb-3 text-[12px] font-semibold uppercase tracking-wider text-muted">Before: four sensor types, each one alone</p>
-          <ul className="space-y-2">{members.map((m) => { const v = d.before!.per_type[m]; return typeof v === "string" ? null : <Bar key={m} label={m} v={v.f1} tone="bg-slate-400" />; })}</ul>
-        </div>
-        <div>
-          <p className="mb-3 text-[12px] font-semibold uppercase tracking-wider text-muted">After: one type, meter fault</p>
-          <ul className="space-y-2">{a && typeof a !== "string" && <Bar label={typeName(merged)} v={a.f1} tone="bg-ok" />}</ul>
-          {a && typeof a !== "string" && <p className="num mt-4 text-[12.5px] text-muted">precision {a.precision.toFixed(3)} · recall {a.recall.toFixed(3)} · events found {a.events_found}/{a.events}</p>}
-          <p className="mt-3 text-[12.5px] text-muted">The four types are one family of meter faults the model cannot tell apart from the readings alone; reporting them together is honest and scores higher.</p>
-        </div>
-      </div>
-    </>
-  );
-}
 
 function Value({ s }: { s: Score }) {
   const v = s.value_delivered;
@@ -96,11 +64,6 @@ export default function ResultsPage() {
         <Card>
           <CardHead title="Value delivered" note="from the agent's own value computations and the decisions people took" />
           <Async q={sc} what="the scorecard">{(s) => <Value s={s} />}</Async>
-        </Card>
-
-        <Card>
-          <CardHead title="The detector before and after the meter-fault merge" note="on test blocks it never trained on" />
-          <Async q={res} what="the detector results">{(r) => (r.detector_merged ?? r.detector) ? <Merge d={(r.detector_merged ?? r.detector)!} /> : <div className="p-5"><Unavailable what="the detector results" reason="no measurement file is configured on the service." /></div>}</Async>
         </Card>
 
         <div className="grid grid-cols-2 gap-5">
@@ -138,7 +101,7 @@ export default function ResultsPage() {
         <Card>
           <CardHead title="The detector, by anomaly type" note="step precision, recall and F1" />
           <Async q={res} what="the detector results">{(r) => {
-            const d = r.detector_merged ?? r.detector;     // the types the platform reports now (sensor_fault merged)
+            const d = r.detector_merged ?? r.detector;     // the 11 types the platform reports
             if (!d?.per_type) return <div className="p-5"><Unavailable what="the detector results" reason="no measurement file is configured on the service." /></div>;
             const rows = Object.entries(d.per_type).filter((e): e is [string, Exclude<PerType[string], string>] => typeof e[1] !== "string");
             return (

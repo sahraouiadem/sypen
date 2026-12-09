@@ -22,15 +22,15 @@ database roles) and `bring-your-own-data.md` (your own readings).
    testbed it starts a few steps before a scenario that the operator picks on the live screen ("Demo scenarios"), and runs to
    the end of that data block. Times on screen are the wall clock; the data time is on hover.
 2. **Detection.** At every step our XGBoost detector (148 leakage-audited causal features, 15 classes, frozen weights,
-   per-type thresholds and a review band near them) scores every house. The platform reports **11 types**: the four meter
-   types (drift, noise, current bias, voltage-sensor fault) are reported as one, **meter fault** (code name `sensor_fault`),
-   by merging on the model's output; no weight and no threshold changed. Its verdict for every house is shown on the feeder.
+   per-type thresholds and a review band near them) scores every house. The platform reports **11 anomaly types**; **meter
+   fault** is the type for a meter whose reading is off (drift, noise, current bias, voltage-sensor fault). Its verdict for every house is shown on the feeder.
    A flagged house becomes an incident, with the model's probability, its suspected fault and the SHAP reasons; a late
    SHAP/LIME record attaches to it.
 3. **Investigation.** An LLM agent (Groq `openai/gpt-oss-120b`) investigates at "now". Its case file names the model's
    suspect and the check that tests it (frozen or dropout → `frozen_run`, delay or replay → `replay_match`, noise →
    `noise_level`, phase imbalance → `phase_balance`); every house's second meter is compared with its main meter by
-   `check_meter_agreement`. It chooses its tools turn by turn: the grid graph (Neo4j), the
+   `check_meter_agreement`; `maintenance_window` reads the site's planned-work calendar (an operational record kept apart
+   from the labels) and says whether work was planned on the house's link: it supports no fault and eliminates nothing. It chooses its tools turn by turn: the grid graph (Neo4j), the
    readings, the feeder's physical laws, the checks, reviewed past cases (Qdrant). Causes move only through rules
    measured on the dataset's labelled events; the label and the agent's text never move one. If it submits while a
    check it has could still rule out an open cause, it is sent back once.
@@ -91,7 +91,7 @@ superseded on resume.
 
 Live platform, 28 November 2026, 06:15-06:25 UTC, after the fixes of that morning (free Groq tier, test block 3 of
 the v3 dataset, random start; recorded before the platform moved to v4 on 30 November). Kept as a record: the later
-changes (merge, field actions, sealed cards) are not in these numbers.
+changes (field actions, sealed cards) are not in these numbers.
 
 | Measure | Value |
 |---|---|

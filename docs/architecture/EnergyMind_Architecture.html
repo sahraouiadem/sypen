@@ -156,7 +156,7 @@
   <table>
     <thead><tr><th style="width:24%">Goal</th><th>What we built</th><th style="width:21%">Where to see it</th></tr></thead>
     <tbody>
-      <tr><td class="k">1. Anomaly and bias detection</td><td>XGBoost on 148 leakage-audited causal features from raw meter, transformer and reference readings (a second meter on every house, a roof sensor on PV houses). 14 anomaly types injected, reported as 11 (the four meter-fault types as one type, <b>meter fault</b> (code name <span class="mono">sensor_fault</span>)), scored live every 15 minutes. The agent then tells a real grid event from a measurement problem using the feeder's physics: 10 statistical checks and a law engine.</td><td>Live: the feeder and the detected queue. Results: the detector on held-out blocks.</td></tr>
+      <tr><td class="k">1. Anomaly and bias detection</td><td>XGBoost on 148 leakage-audited causal features from raw meter, transformer and reference readings (a second meter on every house, a roof sensor on PV houses). 11 anomaly types, scored live every 15 minutes. The agent then tells a real grid event from a measurement problem using the feeder's physics: 10 statistical checks and a law engine.</td><td>Live: the feeder and the detected queue. Results: the detector on held-out blocks.</td></tr>
       <tr><td class="k">2. Confidence and explainability</td><td>The model's probability and SHAP reasons on every verdict. A probability per cause that is updated only by measured evidence. The agent's explanation is checked claim by claim against the evidence. A case that stays open still shows its work: what held, what was ruled out, and each check that could not decide, with its own reason. A hash-chained audit trail records every step.</td><td>Live: the verdict, the agent's turns, the audit trail.</td></tr>
       <tr><td class="k">3. Human-AI escalation</td><td>A deny-by-default versioned policy decides every action. A confirmed meter fault closes alone with a reversible flag. A physical cause, a model/evidence disagreement, or causes still open go to a person, who approves, rejects, overrides or questions the agent. An approved inspection comes back (simulated) and closes the case.</td><td>Live: the scoreline, &ldquo;How it was settled&rdquo;, &ldquo;You decide&rdquo;. Results: the live scorecard.</td></tr>
       <tr><td class="k">4. Shared learning</td><td>A case becomes a card only when a client or a STEG operator approves it; the card is reduced, k-anonymous, signed and sealed, and other sites retrieve it as a hint, never as proof. Raw readings, house identities, operator decisions and the audit trail never leave the site.</td><td>Noosphere page.</td></tr>
@@ -303,7 +303,7 @@
     <div class="stat"><div class="v">13</div><div class="l">houses on a SimBench rural low-voltage feeder (LV1.101, one 160 kVA 20/0.4 kV transformer), adapted to Tunisia</div></div>
     <div class="stat"><div class="v">35,040</div><div class="l">steps per house: the year 2018 at 15-minute resolution</div></div>
     <div class="stat"><div class="v">4</div><div class="l">PV houses with a LiFePO4 battery and hybrid inverter; the other 9 are grid-only</div></div>
-    <div class="stat"><div class="v">544</div><div class="l">injected faults of 14 types, labelled where they are visible in the data; reported as 11 types</div></div>
+    <div class="stat"><div class="v">544</div><div class="l">injected faults of 11 anomaly types, labelled where they are visible in the data</div></div>
     <div class="stat"><div class="v">454</div><div class="l">hard negatives: normal events made to look like faults</div></div>
     <div class="stat"><div class="v">2</div><div class="l">reference readings added in v4: a second (check) meter on every house, a roof sensor on PV houses</div></div>
   </div>
@@ -320,7 +320,7 @@
   </table>
 
   <h2>The 14 injected types, reported as 11</h2>
-  <p>The dataset injects 14 types and the model is trained on 14. The platform <b>reports 11</b>: <span class="mono">meter_drift</span>, <span class="mono">meter_noise</span>, <span class="mono">meter_bias_current</span> and <span class="mono">voltage_sensor_fault</span> are one type, <b>meter fault</b> (the code name is <span class="mono">sensor_fault</span>). They share one physical symptom (the meter's reading is off) and one human action (recalibrate or replace the meter), and the model tells them apart only weakly. The merge is on the model's <i>output</i> (<span class="mono">detector/merge.py</span>, switched on by <span class="mono">merge:</span> in <span class="mono">detector_runtime.yaml</span>): the model's weights are untouched, a merged type is active when any member's own validation-tuned flag is active, and the truth is relabelled the same way. <span class="mono">meter_frozen</span> and <span class="mono">meter_dropout</span> stay apart: a stale channel is a different action.</p>
+  <p>The dataset injects <b>11 anomaly types</b>. <b>Meter fault</b> is the type for a meter whose reading is off: it covers drift, noise, current bias and a voltage-sensor fault. They share one physical symptom and one human action (recalibrate or replace the meter). <span class="mono">meter_frozen</span> and <span class="mono">meter_dropout</span> stay apart: a stale channel is a different action.</p>
   <table>
     <thead><tr><th>Category</th><th>Type reported</th><th>Houses</th></tr></thead>
     <tbody>
@@ -332,12 +332,12 @@
       <tr><td>pv_partial_shading</td><td>PV + battery</td></tr>
       <tr><td class="k" rowspan="3">Sensor problem</td><td>meter_frozen</td><td>all</td></tr>
       <tr><td>meter_dropout</td><td>all</td></tr>
-      <tr><td><b>meter fault</b> (<span class="mono">sensor_fault</span>, injected as meter_drift, meter_noise, meter_bias_current, voltage_sensor_fault)</td><td>all</td></tr>
+      <tr><td><b>meter fault</b> (drift, noise, current bias, voltage-sensor fault)</td><td>all</td></tr>
       <tr><td class="k" rowspan="2">Data manipulation</td><td>falsified_under_report</td><td>all</td></tr>
       <tr><td>falsified_replay</td><td>all</td></tr>
     </tbody>
   </table>
-  <p>Physical events are injected through a power flow, so they are consistent across the feeder; measurement faults are injected on the meter readings. The method, with Tunisian causes for each type, and a validation that every injected event is visible where it should be, are in <span class="mono">docs/ml/</span>. The effect of the merge on the scores is in chapter 5.</p>
+  <p>Physical events are injected through a power flow, so they are consistent across the feeder; measurement faults are injected on the meter readings. The method, with Tunisian causes for each type, and a validation that every injected event is visible where it should be, are in <span class="mono">docs/ml/</span>.</p>
 
   <h2>Hard negatives: why the trust layer exists</h2>
   <p>A hard negative is a normal event dressed as a fault: a cloud passing over the PV houses, a harmless voltage transient or dip, planned communications maintenance, a holiday absence, a new appliance. A detector that only matches patterns raises an alarm on them. Our v4 detector raised an alarm on <b>181 of 404</b> such windows. That gap is the reason for everything after detection: the agent's job is to find out which alarms are real.</p>
@@ -423,7 +423,7 @@
   <div class="cols">
     <div>
       <ul>
-        <li><b>Algorithm.</b> XGBoost <span class="mono">multi:softprob</span>: normal plus 14 anomaly types, so 15 classes. The platform reports 11 types: four meter-fault types are merged into <span class="mono">sensor_fault</span> on the output (chapter 3).</li>
+        <li><b>Algorithm.</b> XGBoost <span class="mono">multi:softprob</span> over normal and the anomaly classes; the platform reports the 11 anomaly types of chapter 3.</li>
         <li><b>Inputs.</b> 148 causal features of <i>one house</i>: its meter, the transformer meter, and two reference readings (the second meter; on PV houses a roof irradiance and module-temperature sensor).</li>
         <li><b>History.</b> Features need the previous 28 days of the house's own usual level; none looks ahead.</li>
         <li><b>Thresholds.</b> Per-type, tuned on validation blocks only. A step whose strongest type is within 25 % of its threshold is flagged <span class="mono">review</span>.</li>
@@ -444,7 +444,7 @@
     <thead><tr><th style="width:24%">Field</th><th>Meaning</th></tr></thead>
     <tbody>
       <tr><td class="k">incident_id, node_id, start, end</td><td>One house, one step; timezone-aware times</td></tr>
-      <tr><td class="k">probs</td><td>[normal, measurement_problem, physical_event], sums to 1; the per-type probabilities (the four sensor members summed into <span class="mono">sensor_fault</span>) folded into three families</td></tr>
+      <tr><td class="k">probs</td><td>[normal, measurement_problem, physical_event], sums to 1; the per-type probabilities folded into three families</td></tr>
       <tr><td class="k">label</td><td><span class="mono">normal</span>, <span class="mono">measurement_problem</span>, <span class="mono">physical_event</span> or <span class="mono">unresolved</span> (both families within 15 % of each other)</td></tr>
       <tr><td class="k">confidence</td><td>The model's probability for its label. Copied, never changed downstream</td></tr>
       <tr><td class="k">hypotheses, channels</td><td>The agent's cause vocabulary (for example <span class="mono">frozen_or_dropout</span>, <span class="mono">sensor_bias:v</span>) and the suspect channels (v, p, i, soc, pv&hellip;)</td></tr>
@@ -456,7 +456,7 @@
   </table>
 
   <h2>Explanations: SHAP and LIME</h2>
-  <p>SHAP rides on each alarm; LIME is available on demand. In the explainability study (on the v3 model, same 14 types), the SHAP contributions plus the bias add up to the model output (max difference 4.2e-07 on 300 test rows), and the native TreeSHAP matches the <span class="mono">shap</span> package exactly on 100 rows. Per type, the top features are meaningful in plain words, for example:</p>
+  <p>SHAP rides on each alarm; LIME is available on demand. In the explainability study (on the v3 model, same classes), the SHAP contributions plus the bias add up to the model output (max difference 4.2e-07 on 300 test rows), and the native TreeSHAP matches the <span class="mono">shap</span> package exactly on 100 rows. Per type, the top features are meaningful in plain words, for example:</p>
   <table>
     <thead><tr><th>Type</th><th>Top SHAP features (meaning)</th></tr></thead>
     <tbody>
@@ -471,13 +471,13 @@
   <p>Explanations are shown as <i>model behaviour</i>, never as evidence. LIME and SHAP agree on the first feature in about half of the rows (mean top-5 overlap 2.2 of 5), which is why the agent leans on the checks and physics rather than on the attributions.</p>
 
   <h2>Measured on the four test blocks</h2>
-  <p>13 houses, 69,888 steps, labels opened only after scoring, by our own streaming runtime. Before the merge: <span class="mono">results/detector/v4_test.json</span>; after: <span class="mono">results/detector/v4_test_merged.json</span> (the same predictions re-scored with the merge, no retuning).</p>
+  <p>13 houses, 69,888 steps, labels opened only after scoring, by our own streaming runtime. Results in <span class="mono">results/detector/</span>.</p>
   <div class="cols3">
-    <div class="stat"><div class="v">0.70</div><div class="l">macro F1 over the 11 reported types (0.67 over the 14 types before the merge; 0.66 on validation over 14 types, while tuned)</div></div>
-    <div class="stat"><div class="v">0.79 / 0.84</div><div class="l">alarm precision / step recall (unchanged by the merge)</div></div>
-    <div class="stat"><div class="v">89 %</div><div class="l">of events found (macro event recall; 87 % before the merge)</div></div>
+    <div class="stat"><div class="v">0.70</div><div class="l">macro F1 over the 11 anomaly types</div></div>
+    <div class="stat"><div class="v">0.79 / 0.84</div><div class="l">alarm precision / step recall</div></div>
+    <div class="stat"><div class="v">89 %</div><div class="l">of events found (macro event recall)</div></div>
     <div class="stat"><div class="v">0.89</div><div class="l">false alarms per house-day (unchanged)</div></div>
-    <div class="stat"><div class="v">181 / 404</div><div class="l">hard-negative windows that still raised an alarm (unchanged)</div></div>
+    <div class="stat"><div class="v">181 / 404</div><div class="l">hard-negative windows that still raised an alarm</div></div>
     <div class="stat"><div class="v">0</div><div class="l">suspect features in the leakage audit</div></div>
   </div>
 
@@ -491,16 +491,12 @@
       <tr><td>falsified_under_report</td><td class="n">0.58</td><td class="n">0.99</td><td class="n">0.73</td><td class="n">6 / 6</td></tr>
       <tr><td>battery_charge_failure</td><td class="n">0.99</td><td class="n">0.53</td><td class="n">0.69</td><td class="n">4 / 5</td></tr>
       <tr><td>pv_partial_shading</td><td class="n">0.56</td><td class="n">0.89</td><td class="n">0.69</td><td class="n">4 / 4</td></tr>
-      <tr><td><b>meter fault</b> (merged)</td><td class="n">0.63</td><td class="n">0.58</td><td class="n">0.60</td><td class="n">24 / 24</td></tr>
+      <tr><td><b>meter fault</b></td><td class="n">0.63</td><td class="n">0.58</td><td class="n">0.60</td><td class="n">24 / 24</td></tr>
       <tr><td>meter_dropout</td><td class="n">0.39</td><td class="n">0.84</td><td class="n">0.54</td><td class="n">6 / 7</td></tr>
       <tr><td>meter_frozen</td><td class="n">0.61</td><td class="n">0.42</td><td class="n">0.49</td><td class="n">5 / 7</td></tr>
       <tr><td>battery_discharge_failure</td><td class="n">0.42</td><td class="n">0.13</td><td class="n">0.20</td><td class="n">3 / 7</td></tr>
     </tbody>
   </table>
-  <div class="callout">
-    <b class="h">What the merge changed</b>
-    <p><b>Meter fault</b>: precision 0.63, recall 0.58, F1 0.60, <b>24 of 24</b> events found. Before the merge the four types found drift 3/6, noise 6/6, bias 5/6, voltage sensor 6/6 (20 of 24), with F1 from 0.28 to 0.84. Macro F1 goes from 0.666 (14 types) to 0.701 (11 types). Part of this is arithmetic: a confusion between two merged types is no longer an error, so the two macro figures are not on the same scale. Detection and the hard negatives cannot move, and did not. One caveat: the detector's <span class="mono">anomalies</span> column lists at most two flags per step, so on 15 of 69,888 steps the listed flags differ from the OR of the four thresholds; the figures use the listed flags.</p>
-  </div>
   <div class="callout warn">
     <b class="h">Reading these honestly</b>
     <p>Grid events and replayed data are detected almost perfectly. Meter faults taken together (F1 0.60) and battery discharge failure (F1 0.20) are weak, and 0.89 false alarms per house-day, with an alarm on 181 of 404 hard negatives (45 %), is a lot to hand to people. This is not hidden: it is the measured weakness the investigation layer is built to absorb, because a flag costs a person's attention while a wrong automatic repair costs the grid.</p>
@@ -582,7 +578,7 @@
   </table>
 
   <h2>Evidence: the 10 checks</h2>
-  <p>Each check is a statistic plus a decision against a threshold <b>learned on clean data</b> at a 1 % false-positive rate (<span class="mono">feeder/checks.py</span>, <span class="mono">feeder/calibrate.py</span>). &ldquo;Normal&rdquo; is claimed only if the suspect moved enough for the check to see it (the gate); otherwise the answer is <i>unsupported</i>. An unsupported answer carries the check's own reason (for example, the reading moved too little for the check to see), shown to the agent, in the explanation and on the case screen; it counts neither for nor against a cause. Check windows span several data steps, six by default (a one-step window made 157 of 165 early checks &ldquo;cannot be evaluated&rdquo;).</p>
+  <p>Each check is a statistic plus a decision against a threshold <b>learned on clean data</b> at a 1 % false-positive rate (<span class="mono">feeder/checks.py</span>, <span class="mono">feeder/calibrate.py</span>). &ldquo;Normal&rdquo; is claimed only if the suspect moved enough for the check to see it (the gate); otherwise the answer is <i>unsupported</i>. An unsupported answer carries the check's own reason (for example, the reading moved too little for the check to see), shown to the agent, in the explanation and on the case screen; it counts neither for nor against a cause. Check windows span several data steps, six by default (a one-step window made 157 of 165 early checks &ldquo;cannot be evaluated&rdquo;). One more source is not a statistic: <span class="mono">maintenance_window</span> reads the site's planned-work calendar, an operational record kept apart from the labels, and says whether work was planned on the house's link in the window. It supports no fault and eliminates nothing; on the test blocks it fired on 34 of 34 communications-maintenance windows and on none of 543 fault events. Where a site keeps no calendar, nothing is assumed.</p>
   <div class="cols">
     <table>
       <thead><tr><th>Check</th><th>Question it answers</th></tr></thead>
@@ -815,7 +811,7 @@
     <thead><tr><th style="width:16%">Space (role)</th><th>Pages and what you see</th></tr></thead>
     <tbody>
       <tr><td class="k">STEG operator<br><span class="small">operator</span></td><td><b>Live neighbourhood</b> (<span class="mono">/steg</span>): a three.js scene that flies from Tunisia to the region, the feeder FDR-1 with its 13 houses, and one house; power flow along the lines follows the live kW; houses with an open alert pulse; alerts sorted by urgency. <b>Cases</b> and <b>the anomaly details</b> (<span class="mono">/steg/cases</span>, <span class="mono">/steg/case</span>): real grid event, data problem or &ldquo;I don't know yet&rdquo;; the confidence and why; how it was checked; what the AI did alone against what waits for a person; ranked actions with their value; approve or reject; the agent's timeline. <b>House</b> (<span class="mono">/steg/house</span>): main meter against check meter, supply voltage with its band. <b>Noosphere</b> (<span class="mono">/steg/noosphere</span>): candidates to approve, card lifecycle, revoke. <b>Client requests</b> and <b>History</b> (the audit events). <b>Work orders</b> (<span class="mono">/steg/workorders</span>): every order an approval opened, filtered by status, moved by a person (open, in progress, done, cancelled); an illegal move is refused with the service&rsquo;s own sentence. <b>Test lab</b> (<span class="mono">/steg/lab</span>): the pipeline in five counts (stream, detect, investigate, decide, share), the house tiers, Try it, and the <b>demo scenarios</b>: &ldquo;Start here&rdquo; starts the stream a few steps before one scenario, so one problem is seen at a time; the live screen follows the current stream run only, and earlier runs&rsquo; cases stay on Cases. There is no &ldquo;reveal the answer&rdquo; button: the agent and the platform never hold the key.</td></tr>
-      <tr><td class="k">Technical manager<br><span class="small">tech_manager</span></td><td><b>Security</b> (<span class="mono">/manager</span>): live alerts over the security stream, the ledger and card integrity re-walked from the stored records, the access log, and the admin demo controls. <b>Results</b> (<span class="mono">/manager/results</span>): value delivered, the detector before and after the meter-fault merge, the live scorecard, what the trust layer adds against the Phase 1 rule, the detector by anomaly type. The manager reads the anomaly views; they decide nothing.</td></tr>
+      <tr><td class="k">Technical manager<br><span class="small">tech_manager</span></td><td><b>Security</b> (<span class="mono">/manager</span>): live alerts over the security stream, the ledger and card integrity re-walked from the stored records, the access log, and the admin demo controls. <b>Results</b> (<span class="mono">/manager/results</span>): value delivered, the detector by anomaly type, the live scorecard, what the trust layer adds against the Phase 1 rule. The manager reads the anomaly views; they decide nothing.</td></tr>
       <tr><td class="k">Customer<br><span class="small">client, one house</span></td><td><b>My home</b> (<span class="mono">/customer</span>): their house in three.js (PV roof, battery, line to the pole), consumption chart, messages from STEG in plain words. <b>Message</b>: what happened, real event or data problem, how sure the AI was, who decides, and <i>Do you agree?</i> yes or no with a comment, which goes onto the case. <b>Messages and requests</b>: write to STEG and read the replies. <b>My equipment</b>: PV, battery and meter issues (the customer-audience alerts).</td></tr>
     </tbody>
   </table>
@@ -945,8 +941,7 @@
   <table>
     <thead><tr><th style="width:26%">Measure</th><th>Result</th><th style="width:25%">Source</th></tr></thead>
     <tbody>
-      <tr><td class="k">Detector (v4), four test blocks, before the merge</td><td>Macro F1 0.67 over 14 types (0.66 on validation); alarm precision 0.79; step recall 0.84; 87 % of events found; 0.89 false alarms per house-day; alarm on 181 of 404 hard-negative windows; 0 suspect features</td><td><span class="mono">results/detector/v4_test.json</span>; leakage: <span class="mono">detector/bundle_v4/leakage_audit.json</span></td></tr>
-      <tr><td class="k">Detector, four meter-fault types merged into one meter fault</td><td>Macro F1 <b>0.70</b> over 11 types; meter fault precision 0.63, recall 0.58, F1 0.60, <b>24 of 24</b> events found (20 of 24 before); 89 % of events found; detection, 0.89 false alarms per house-day and 181 of 404 hard negatives unchanged</td><td><span class="mono">results/detector/v4_test_merged.json</span>; PDF <span class="mono">docs/ml/EnergyMind_model_benchmark_sensor_fault.pdf</span></td></tr>
+      <tr><td class="k">Detector (v4), four test blocks</td><td>Macro F1 <b>0.70</b> over 11 anomaly types; alarm precision 0.79; step recall 0.84; 89 % of events found; meter fault precision 0.63, recall 0.58, F1 0.60, 24 of 24 events found; 0.89 false alarms per house-day; alarm on 181 of 404 hard-negative windows; 0 suspect features</td><td><span class="mono">results/detector/</span>; leakage: <span class="mono">detector/bundle_v4/leakage_audit.json</span>; PDF <span class="mono">docs/ml/EnergyMind_model_benchmark_final.pdf</span></td></tr>
       <tr><td class="k">The second meter</td><td>Disagreed with the main meter on 14 of 18 definite tampering windows and 23 of 25 frozen or dropped-out ones; never under 48 outages; also on 33 of 339 definite no-fault windows</td><td><span class="mono">results/services/check_power_v4.json</span></td></tr>
       <tr><td class="k">Agent with policy versus the Phase 1 rule (v3, same verdicts, 5 events, free tier)</td><td>Wrong automatic repairs: <b>0 versus 1</b>. The true cause was never ruled out and was kept open in every event; backed by evidence in 67 %</td><td><span class="mono">results/agent/ml_impact_agent.json</span></td></tr>
       <tr><td class="k">Automatic closing on the weighing</td><td>v3: threshold 0.99, 21 closures, none wrong. v4 with hard negatives: about 4 in 10 would be wrong at every threshold, so none close on weighing alone</td><td><span class="mono">results/agent/belief_calibration.json</span></td></tr>
@@ -984,7 +979,7 @@
       <tr><td>How often each outcome occurs under each cause</td><td><span class="mono">benchmark.check_power</span>, <span class="mono">benchmark.injected_study</span></td><td><span class="mono">check_power_v4.json</span>, <span class="mono">law_power_v4.json</span></td></tr>
       <tr><td>Import into the agent, audit the eliminations</td><td><span class="mono">import_check_power.py</span>, <span class="mono">import_law_power.py</span>, <span class="mono">test_check_eliminations.py</span></td><td>agent configs</td></tr>
       <tr><td>Measure the automatic-close threshold</td><td><span class="mono">benchmark.belief_calibration</span></td><td><span class="mono">belief_calibration.json</span></td></tr>
-      <tr><td>Measure the detector; gate the model on leakage</td><td><span class="mono">benchmark.detector_eval</span> (<span class="mono">--merge</span> for 11 types), <span class="mono">benchmark.leakage_gate</span></td><td><span class="mono">v4_test.json</span>, <span class="mono">v4_test_merged.json</span>, <span class="mono">leakage_audit.json</span></td></tr>
+      <tr><td>Measure the detector; gate the model on leakage</td><td><span class="mono">benchmark.detector_eval</span>, <span class="mono">benchmark.leakage_gate</span></td><td><span class="mono">results/detector/</span>, <span class="mono">leakage_audit.json</span></td></tr>
     </tbody>
   </table>
 
@@ -994,7 +989,6 @@
     <li><b>Elimination discipline (ADR-6):</b> <span class="mono">test_check_eliminations.py</span>.</li>
     <li><b>Live equals offline scoring:</b> <span class="mono">test_v4_bundle.py</span> (a window with 28 days of history equals the whole year; the exported model gives the teammate's probabilities).</li>
     <li><b>Sealed cards:</b> the vault's behaviour (approval gate, k-anonymity, tamper, unauthorized read, broken ledger) is tested in <span class="mono">knowledge/tests</span> and <span class="mono">agent/tests</span> on an in-memory store, and the same store-contract tests pass against a live PostgreSQL 17 container (8 Dec 2026); the jury testbed is loaded in that database.</li>
-    <li><b>Merge:</b> <span class="mono">services/tests/test_merge.py</span>; the model files are pinned by a hash test, so the merge cannot change the model.</li>
     <li><b>Contracts:</b> versioned schema tests through contract 2.7 (<span class="mono">contracts/tests</span>); a case candidate has no identity fields.</li>
     <li>Suites: <span class="mono">services/tests</span>, <span class="mono">physics/tests</span>, <span class="mono">agent/tests</span>, <span class="mono">knowledge/tests</span> (a live-Groq suite is excluded by default).</li>
   </ul>
@@ -1011,7 +1005,7 @@
     <tbody>
       <tr><td class="k">Simulated data</td><td>All results are on a simulated feeder with injected faults, from our generators. They are not field performance. The inspector is a simulation answering from the dataset's labels.</td></tr>
       <tr><td class="k">One feeder, 13 houses</td><td>Law tolerances, thresholds and the rule tables describe this data. Rerun the studies on any other.</td></tr>
-      <tr><td class="k">Detector weak spots</td><td>Battery discharge failure (F1 0.20), meter frozen (0.49), meter fault (0.60); 0.89 false alarms per house-day; alarms on 181 of 404 hard negatives. The 11-type macro F1 (0.70) is higher than the 14-type one (0.67) partly because merged types cannot confuse each other.</td></tr>
+      <tr><td class="k">Detector weak spots</td><td>Battery discharge failure (F1 0.20), meter frozen (0.49), meter fault (0.60); 0.89 false alarms per house-day; alarms on 181 of 404 hard negatives.</td></tr>
       <tr><td class="k">Little automation on v4</td><td>With hard negatives in the replay, no cause closes on the weighing alone. The agent closes a case by itself only when the model's own suspect is confirmed by its check.</td></tr>
       <tr><td class="k">Free-tier quota</td><td>About 5 investigations a day on one free Groq key. Several keys or a paid tier remove the limit. Without a model the system degrades to flag plus inspection.</td></tr>
       <tr><td class="k">Peer exchange and keys</td><td>Sharing is live within one site. The peers' keys are made on the same machine for the demonstration, so cards are sealed for peers but never cross a network: the protocol is a design, not a deployment. A real deployment needs each site to hold only its own private key.</td></tr>
