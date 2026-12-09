@@ -34,6 +34,15 @@ def test_every_check_elimination_is_backed_by_the_study_and_never_contradicted()
     assert not problems, "\n".join(problems)
 
 
+def test_planned_maintenance_never_eliminates_a_meter_fault():
+    """The calendar is an operational record: planned work makes a quiet house likelier, it never rules a fault out
+    (a meter can fail during planned work). Its effects are measured supports only (the v4 study, 2026-12-09)."""
+    effects = CHECKS["maintenance_window"].effects
+    assert effects, "maintenance_window has no measured effects in reasoning.yaml"
+    assert all(not e.eliminates for e in effects.values())
+    assert effects["planned_maintenance"].supports <= REASONING.clean_data_is
+
+
 def test_the_planner_rates_still_come_from_the_cells_where_each_check_is_meaningful():
     study = load_check_study()
     assert set(study["definite_rate"]) == set(study["observations"])

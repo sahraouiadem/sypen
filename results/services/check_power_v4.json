@@ -9,6 +9,411 @@
  "hard_negative_windows": 1066,
  "after": "2018-08-08T02:00:00+01:00",
  "note": "real checks on the labelled events of dataset-v4 (the teammate's injected readings as measured), after the threshold-learning slice; clean windows have no labelled row; the clean cells also hold the dataset's hard negatives (normal events made to look like faults), if any",
+ "hard_negatives": {
+  "check_meter_agreement": {
+   "hn_holiday_absence": {
+    "meters_agree": 20,
+    "unsupported": 4
+   },
+   "hn_appliance_failure": {
+    "meters_agree": 8,
+    "unsupported": 6
+   },
+   "hn_new_appliance": {
+    "unsupported": 12,
+    "meters_agree": 16,
+    "meters_disagree": 2
+   },
+   "hn_cloud_passage": {
+    "meters_agree": 94,
+    "unsupported": 610,
+    "meters_disagree": 8
+   },
+   "hn_voltage_dip_ok": {
+    "unsupported": 174,
+    "meters_agree": 128,
+    "meters_disagree": 10
+   },
+   "hn_voltage_transient": {
+    "unsupported": 350,
+    "meters_agree": 82,
+    "meters_disagree": 10
+   },
+   "hn_heavy_load_day": {
+    "meters_agree": 86,
+    "unsupported": 96
+   },
+   "hn_overload_transient": {
+    "unsupported": 364
+   },
+   "hn_comms_maintenance": {
+    "meters_disagree": 34
+   },
+   "hn_meter_exchange": {
+    "unsupported": 10,
+    "meters_agree": 8
+   }
+  },
+  "feeder_power_balance": {
+   "hn_holiday_absence": {
+    "unsupported": 24
+   },
+   "hn_appliance_failure": {
+    "unsupported": 14
+   },
+   "hn_new_appliance": {
+    "unsupported": 30
+   },
+   "hn_cloud_passage": {
+    "unsupported": 688,
+    "balance_broken": 24
+   },
+   "hn_voltage_dip_ok": {
+    "unsupported": 312
+   },
+   "hn_voltage_transient": {
+    "unsupported": 442
+   },
+   "hn_heavy_load_day": {
+    "balance_broken": 26,
+    "unsupported": 156
+   },
+   "hn_overload_transient": {
+    "unsupported": 364
+   },
+   "hn_comms_maintenance": {
+    "unsupported": 34
+   },
+   "hn_meter_exchange": {
+    "unsupported": 18
+   }
+  },
+  "frozen_run": {
+   "hn_holiday_absence": {
+    "not_frozen": 24
+   },
+   "hn_appliance_failure": {
+    "not_frozen": 14
+   },
+   "hn_new_appliance": {
+    "not_frozen": 30
+   },
+   "hn_cloud_passage": {
+    "not_frozen": 520,
+    "unsupported": 192
+   },
+   "hn_voltage_dip_ok": {
+    "not_frozen": 312
+   },
+   "hn_voltage_transient": {
+    "unsupported": 260,
+    "not_frozen": 182
+   },
+   "hn_heavy_load_day": {
+    "not_frozen": 182
+   },
+   "hn_overload_transient": {
+    "unsupported": 364
+   },
+   "hn_comms_maintenance": {
+    "frozen_confirmed": 34
+   },
+   "hn_meter_exchange": {
+    "not_frozen": 18
+   }
+  },
+  "load_context": {
+   "hn_holiday_absence": {
+    "outside_known_pattern": 20,
+    "within_known_pattern": 4
+   },
+   "hn_appliance_failure": {
+    "within_known_pattern": 12,
+    "outside_known_pattern": 2
+   },
+   "hn_new_appliance": {
+    "within_known_pattern": 22,
+    "outside_known_pattern": 8
+   },
+   "hn_cloud_passage": {
+    "within_known_pattern": 510,
+    "outside_known_pattern": 106,
+    "unsupported": 96
+   },
+   "hn_voltage_dip_ok": {
+    "within_known_pattern": 284,
+    "outside_known_pattern": 28
+   },
+   "hn_voltage_transient": {
+    "within_known_pattern": 276,
+    "outside_known_pattern": 88,
+    "unsupported": 78
+   },
+   "hn_heavy_load_day": {
+    "within_known_pattern": 172,
+    "outside_known_pattern": 10
+   },
+   "hn_overload_transient": {
+    "unsupported": 208,
+    "within_known_pattern": 130,
+    "outside_known_pattern": 26
+   },
+   "hn_comms_maintenance": {
+    "unsupported": 34
+   },
+   "hn_meter_exchange": {
+    "within_known_pattern": 14,
+    "outside_known_pattern": 4
+   }
+  },
+  "maintenance_window": {
+   "hn_holiday_absence": {
+    "no_planned_maintenance": 24
+   },
+   "hn_appliance_failure": {
+    "no_planned_maintenance": 14
+   },
+   "hn_new_appliance": {
+    "no_planned_maintenance": 30
+   },
+   "hn_cloud_passage": {
+    "no_planned_maintenance": 712
+   },
+   "hn_voltage_dip_ok": {
+    "no_planned_maintenance": 312
+   },
+   "hn_voltage_transient": {
+    "no_planned_maintenance": 442
+   },
+   "hn_heavy_load_day": {
+    "no_planned_maintenance": 182
+   },
+   "hn_overload_transient": {
+    "no_planned_maintenance": 364
+   },
+   "hn_comms_maintenance": {
+    "planned_maintenance": 34
+   },
+   "hn_meter_exchange": {
+    "no_planned_maintenance": 18
+   }
+  },
+  "neighbour_pv_consistency": {
+   "hn_holiday_absence": {
+    "unsupported": 24
+   },
+   "hn_appliance_failure": {
+    "unsupported": 14
+   },
+   "hn_new_appliance": {
+    "unsupported": 28,
+    "pv_not_shared": 2
+   },
+   "hn_cloud_passage": {
+    "unsupported": 690,
+    "pv_ramp_shared": 10,
+    "pv_not_shared": 12
+   },
+   "hn_voltage_dip_ok": {
+    "unsupported": 312
+   },
+   "hn_voltage_transient": {
+    "unsupported": 442
+   },
+   "hn_heavy_load_day": {
+    "unsupported": 176,
+    "pv_not_shared": 6
+   },
+   "hn_overload_transient": {
+    "unsupported": 364
+   },
+   "hn_comms_maintenance": {
+    "unsupported": 34
+   },
+   "hn_meter_exchange": {
+    "unsupported": 18
+   }
+  },
+  "neighbour_voltage_consistency": {
+   "hn_holiday_absence": {
+    "unsupported": 24
+   },
+   "hn_appliance_failure": {
+    "unsupported": 14
+   },
+   "hn_new_appliance": {
+    "unsupported": 30
+   },
+   "hn_cloud_passage": {
+    "unsupported": 694,
+    "neighbours_moved": 14,
+    "neighbours_normal": 4
+   },
+   "hn_voltage_dip_ok": {
+    "neighbours_moved": 310,
+    "unsupported": 2
+   },
+   "hn_voltage_transient": {
+    "neighbours_moved": 440,
+    "unsupported": 2
+   },
+   "hn_heavy_load_day": {
+    "neighbours_moved": 156,
+    "unsupported": 26
+   },
+   "hn_overload_transient": {
+    "neighbours_moved": 336,
+    "unsupported": 28
+   },
+   "hn_comms_maintenance": {
+    "unsupported": 34
+   },
+   "hn_meter_exchange": {
+    "unsupported": 14,
+    "neighbours_moved": 4
+   }
+  },
+  "noise_level": {
+   "hn_holiday_absence": {
+    "unsupported": 24
+   },
+   "hn_appliance_failure": {
+    "unsupported": 14
+   },
+   "hn_new_appliance": {
+    "unsupported": 30
+   },
+   "hn_cloud_passage": {
+    "unsupported": 712
+   },
+   "hn_voltage_dip_ok": {
+    "unsupported": 308,
+    "noise_high": 4
+   },
+   "hn_voltage_transient": {
+    "unsupported": 442
+   },
+   "hn_heavy_load_day": {
+    "unsupported": 180,
+    "noise_high": 2
+   },
+   "hn_overload_transient": {
+    "unsupported": 364
+   },
+   "hn_comms_maintenance": {
+    "unsupported": 34
+   },
+   "hn_meter_exchange": {
+    "unsupported": 18
+   }
+  },
+  "phase_balance": {
+   "hn_holiday_absence": {
+    "unsupported": 24
+   },
+   "hn_appliance_failure": {
+    "unsupported": 14
+   },
+   "hn_new_appliance": {
+    "unsupported": 30
+   },
+   "hn_cloud_passage": {
+    "unsupported": 712
+   },
+   "hn_voltage_dip_ok": {
+    "unsupported": 312
+   },
+   "hn_voltage_transient": {
+    "unsupported": 438,
+    "phase_unbalanced": 4
+   },
+   "hn_heavy_load_day": {
+    "unsupported": 182
+   },
+   "hn_overload_transient": {
+    "unsupported": 360,
+    "phase_unbalanced": 4
+   },
+   "hn_comms_maintenance": {
+    "unsupported": 34
+   },
+   "hn_meter_exchange": {
+    "unsupported": 18
+   }
+  },
+  "replay_match": {
+   "hn_holiday_absence": {
+    "no_replay": 24
+   },
+   "hn_appliance_failure": {
+    "no_replay": 14
+   },
+   "hn_new_appliance": {
+    "no_replay": 30
+   },
+   "hn_cloud_passage": {
+    "no_replay": 518,
+    "unsupported": 194
+   },
+   "hn_voltage_dip_ok": {
+    "no_replay": 312
+   },
+   "hn_voltage_transient": {
+    "unsupported": 260,
+    "no_replay": 182
+   },
+   "hn_heavy_load_day": {
+    "no_replay": 182
+   },
+   "hn_overload_transient": {
+    "unsupported": 364
+   },
+   "hn_comms_maintenance": {
+    "unsupported": 34
+   },
+   "hn_meter_exchange": {
+    "no_replay": 18
+   }
+  },
+  "upstream_voltage_consistency": {
+   "hn_holiday_absence": {
+    "unsupported": 24
+   },
+   "hn_appliance_failure": {
+    "unsupported": 14
+   },
+   "hn_new_appliance": {
+    "unsupported": 28,
+    "upstream_moved": 2
+   },
+   "hn_cloud_passage": {
+    "unsupported": 682,
+    "upstream_normal": 6,
+    "upstream_moved": 24
+   },
+   "hn_voltage_dip_ok": {
+    "upstream_moved": 312
+   },
+   "hn_voltage_transient": {
+    "upstream_moved": 442
+   },
+   "hn_heavy_load_day": {
+    "upstream_moved": 156,
+    "unsupported": 26
+   },
+   "hn_overload_transient": {
+    "upstream_moved": 338,
+    "unsupported": 26
+   },
+   "hn_comms_maintenance": {
+    "unsupported": 34
+   },
+   "hn_meter_exchange": {
+    "unsupported": 14,
+    "upstream_moved": 4
+   }
+  }
+ },
  "rows": [
   {
    "check": "check_meter_agreement",
@@ -961,6 +1366,233 @@
    "outcomes": {
     "within_known_pattern": 156,
     "outside_known_pattern": 13
+   }
+  },
+  {
+   "check": "maintenance_window",
+   "incident": "battery_charge_failure",
+   "kind": "battery_charge_failure",
+   "channel": null,
+   "meaningful": false,
+   "severity": null,
+   "n": 15,
+   "definite_rate": null,
+   "accuracy_when_definite": null,
+   "false_normal": 0,
+   "outcomes": {
+    "no_planned_maintenance": 15
+   }
+  },
+  {
+   "check": "maintenance_window",
+   "incident": "battery_discharge_failure",
+   "kind": "battery_discharge_failure",
+   "channel": null,
+   "meaningful": false,
+   "severity": null,
+   "n": 15,
+   "definite_rate": null,
+   "accuracy_when_definite": null,
+   "false_normal": 0,
+   "outcomes": {
+    "no_planned_maintenance": 15
+   }
+  },
+  {
+   "check": "maintenance_window",
+   "incident": "delay_or_replay",
+   "kind": "delay_or_replay",
+   "channel": null,
+   "meaningful": true,
+   "severity": null,
+   "n": 16,
+   "definite_rate": 1.0,
+   "accuracy_when_definite": 1.0,
+   "false_normal": 0,
+   "outcomes": {
+    "no_planned_maintenance": 16
+   }
+  },
+  {
+   "check": "maintenance_window",
+   "incident": "falsified_reporting",
+   "kind": "falsified_reporting",
+   "channel": null,
+   "meaningful": true,
+   "severity": null,
+   "n": 19,
+   "definite_rate": 1.0,
+   "accuracy_when_definite": 1.0,
+   "false_normal": 0,
+   "outcomes": {
+    "no_planned_maintenance": 19
+   }
+  },
+  {
+   "check": "maintenance_window",
+   "incident": "frozen_or_dropout",
+   "kind": "frozen_or_dropout",
+   "channel": null,
+   "meaningful": true,
+   "severity": null,
+   "n": 36,
+   "definite_rate": 1.0,
+   "accuracy_when_definite": 1.0,
+   "false_normal": 0,
+   "outcomes": {
+    "no_planned_maintenance": 36
+   }
+  },
+  {
+   "check": "maintenance_window",
+   "incident": "grid_voltage_event",
+   "kind": "grid_voltage_event",
+   "channel": null,
+   "meaningful": true,
+   "severity": null,
+   "n": 104,
+   "definite_rate": 1.0,
+   "accuracy_when_definite": 1.0,
+   "false_normal": 0,
+   "outcomes": {
+    "no_planned_maintenance": 104
+   }
+  },
+  {
+   "check": "maintenance_window",
+   "incident": "none:p",
+   "kind": "none",
+   "channel": "p",
+   "meaningful": false,
+   "severity": null,
+   "n": 1266,
+   "definite_rate": null,
+   "accuracy_when_definite": null,
+   "false_normal": 0,
+   "outcomes": {
+    "no_planned_maintenance": 1248,
+    "planned_maintenance": 18
+   }
+  },
+  {
+   "check": "maintenance_window",
+   "incident": "none:v",
+   "kind": "none",
+   "channel": "v",
+   "meaningful": false,
+   "severity": null,
+   "n": 1266,
+   "definite_rate": null,
+   "accuracy_when_definite": null,
+   "false_normal": 0,
+   "outcomes": {
+    "no_planned_maintenance": 1248,
+    "planned_maintenance": 18
+   }
+  },
+  {
+   "check": "maintenance_window",
+   "incident": "outage",
+   "kind": "outage",
+   "channel": null,
+   "meaningful": true,
+   "severity": null,
+   "n": 95,
+   "definite_rate": 1.0,
+   "accuracy_when_definite": 1.0,
+   "false_normal": 0,
+   "outcomes": {
+    "no_planned_maintenance": 95
+   }
+  },
+  {
+   "check": "maintenance_window",
+   "incident": "pv_underperformance",
+   "kind": "pv_underperformance",
+   "channel": null,
+   "meaningful": false,
+   "severity": null,
+   "n": 6,
+   "definite_rate": null,
+   "accuracy_when_definite": null,
+   "false_normal": 0,
+   "outcomes": {
+    "no_planned_maintenance": 6
+   }
+  },
+  {
+   "check": "maintenance_window",
+   "incident": "sensor_bias:i",
+   "kind": "sensor_bias",
+   "channel": "i",
+   "meaningful": false,
+   "severity": null,
+   "n": 16,
+   "definite_rate": null,
+   "accuracy_when_definite": null,
+   "false_normal": 0,
+   "outcomes": {
+    "no_planned_maintenance": 16
+   }
+  },
+  {
+   "check": "maintenance_window",
+   "incident": "sensor_bias:v",
+   "kind": "sensor_bias",
+   "channel": "v",
+   "meaningful": true,
+   "severity": null,
+   "n": 15,
+   "definite_rate": 1.0,
+   "accuracy_when_definite": 1.0,
+   "false_normal": 0,
+   "outcomes": {
+    "no_planned_maintenance": 15
+   }
+  },
+  {
+   "check": "maintenance_window",
+   "incident": "sensor_drift:p",
+   "kind": "sensor_drift",
+   "channel": "p",
+   "meaningful": true,
+   "severity": null,
+   "n": 16,
+   "definite_rate": 1.0,
+   "accuracy_when_definite": 1.0,
+   "false_normal": 0,
+   "outcomes": {
+    "no_planned_maintenance": 16
+   }
+  },
+  {
+   "check": "maintenance_window",
+   "incident": "sensor_noise:p",
+   "kind": "sensor_noise",
+   "channel": "p",
+   "meaningful": true,
+   "severity": null,
+   "n": 21,
+   "definite_rate": 1.0,
+   "accuracy_when_definite": 1.0,
+   "false_normal": 0,
+   "outcomes": {
+    "no_planned_maintenance": 21
+   }
+  },
+  {
+   "check": "maintenance_window",
+   "incident": "transformer_overload",
+   "kind": "transformer_overload",
+   "channel": null,
+   "meaningful": false,
+   "severity": null,
+   "n": 169,
+   "definite_rate": null,
+   "accuracy_when_definite": null,
+   "false_normal": 0,
+   "outcomes": {
+    "no_planned_maintenance": 169
    }
   },
   {

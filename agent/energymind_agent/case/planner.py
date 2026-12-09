@@ -76,7 +76,7 @@ def candidate_checks(hyps: list[c.Hypothesis], supported_checks: Iterable[str], 
         if spec is None or check_id in used:
             continue
         sep = _separable(spec, open_kinds, eliminated, channels, prior, live=live)
-        if need_independent_source and spec.lineage != "independent":
+        if need_independent_source and (spec.lineage != "independent" or spec.source != "meter"):
             continue
         if not sep and not need_independent_source:
             continue

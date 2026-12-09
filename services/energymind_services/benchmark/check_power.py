@@ -47,6 +47,9 @@ EXPECTED = {
                               "outage": "meters_agree", "voltage_sag": "meters_agree", "bias:v": "meters_agree",
                               "demand_step": "meters_agree"},
 }
+# the planned-work calendar: no fault cell is planned work. Hard negatives (comms maintenance) are measured, not expected
+EXPECTED["maintenance_window"] = {cell: "no_planned_maintenance" for exp in list(EXPECTED.values()) for cell in exp
+                                  if cell not in ("demand_step", "benign_new_load", "benign_pv_ramp")}
 
 
 def _cells():
@@ -169,6 +172,7 @@ def run_labelled(clean_windows: int, seed: int, window_steps: int = 8, limit: in
     # v4's hard negatives: normal events made to look like faults, what a flagged window with no fault looks like.
     # They count in the clean cells beside the random windows (the agent must answer them as no fault).
     hard = hard_negative_windows(cfg, after)[:limit]
+    by_kind: dict = defaultdict(lambda: defaultdict(lambda: defaultdict(int)))   # check -> hn kind -> outcome -> runs
     for h in hard:
         end = min(h["end"] + step, h["start"] + window_steps * step)
         for ch in ("v", "p"):
@@ -177,6 +181,7 @@ def run_labelled(clean_windows: int, seed: int, window_steps: int = 8, limit: in
                 s = stats[(check, f"none:{ch}")]
                 s["n"] += 1
                 s["outcomes"][o.outcome] += 1
+                by_kind[check][h["kind"]][o.outcome] += 1
     labels = read_v3_labels(cfg)
     flagged = set(zip(labels["house_id"], pd.to_datetime(labels["timestamp"]).dt.tz_localize(tz)))
     rng = np.random.default_rng(seed)
@@ -210,6 +215,7 @@ def run_labelled(clean_windows: int, seed: int, window_steps: int = 8, limit: in
             "note": f"real checks on the labelled events of {cfg['name']} (the teammate's injected readings as "
                     "measured), after the threshold-learning slice; clean windows have no labelled row; the clean "
                     "cells also hold the dataset's hard negatives (normal events made to look like faults), if any",
+            "hard_negatives": {chk: {k: dict(o) for k, o in kinds.items()} for chk, kinds in sorted(by_kind.items())},
             "rows": rows}
 
 

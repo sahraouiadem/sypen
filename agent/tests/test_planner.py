@@ -79,6 +79,14 @@ def test_need_for_a_source_without_an_independent_check_stops():
     assert plan(measurement_only, ["frozen_run"], need_independent_source=True).next_step == "stop"
 
 
+def test_a_calendar_check_is_never_picked_to_add_an_independent_source():
+    # maintenance_window reads the planned-work calendar, not a meter: it can never add the meter source asked for
+    measurement_only = from_strings(["sensor_bias:v", "sensor_drift:v"])
+    assert plan(measurement_only, ["maintenance_window", "frozen_run"], need_independent_source=True).next_step == "stop"
+    d = plan(measurement_only, ["maintenance_window", "neighbour_voltage_consistency"], need_independent_source=True)
+    assert d.check_id == "neighbour_voltage_consistency"
+
+
 def test_single_family_that_no_check_can_split_stops():
     only_grid = from_strings(["grid_voltage_event"])
     assert plan(only_grid, ALL, used=["neighbour_voltage_consistency", "upstream_voltage_consistency"]).next_step == "stop"

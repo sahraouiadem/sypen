@@ -68,8 +68,11 @@ checks:
     channels: power
     effects:
       # MEASURED 2026-11-10: "shared ramp" fired on 1 of 18 CLEAN windows: it supports a PV ramp, rules nothing out
+      # MEASURED 2026-12-09 (v4, check_power_v4.json): 18 of 2532 clean runs (10 of 712 on cloud-passage hard
+      # negatives), and 4 of 543 fault events (3 of 95 outage, 1 of 16 delay_or_replay): still supports only
       pv_ramp_shared: {supports: [benign_pv_ramp]}
       # MEASURED 2026-11-10: "not shared" was seen once under a real PV ramp (a ramp on one roof): supports only
+      # MEASURED 2026-12-09 (v4): 26 of 2532 clean runs (12 of 712 on cloud passages), 1 of 169 transformer_overload
       pv_not_shared: {supports: [demand_change, benign_new_load]}
   load_context:
     lineage: local
@@ -137,9 +140,14 @@ checks:
                                 transformer_overload], channels: power}
   maintenance_window:
     # 2026-12-09: the site's planned-work calendar (an operational record, not a meter): was work planned on this
-    # house's link during the window? Not yet measured: no effects until the v4 study backs them (Task 5, ADR-6).
+    # house's link during the window? Measured on v4 (check_power_v4.json); its counts weigh every answer (belief).
     lineage: independent
-    effects: {}
+    source: calendar          # not a meter: never planned to add an independent meter source (planner)
+    effects:
+      # MEASURED 2026-12-09: planned work read on 34 of 34 comms-maintenance hard-negative runs and on 0 of 543 labelled
+      # fault events (0 of 36 frozen_or_dropout). A perfect calendar built from those rows: it supports no fault and
+      # rules nothing out (a meter may fail during planned work; 20 % missing entries is Task 7's study)
+      planned_maintenance: {supports: [demand_change, benign_new_load, benign_pv_ramp]}
 
 # Causes considered for the affected channels, independent of the detector's label (rule 0: a label rules nothing out).
 default_hypotheses:

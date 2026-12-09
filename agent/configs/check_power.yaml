@@ -7,6 +7,7 @@ definite_rate:
   feeder_power_balance: 0.0
   frozen_run: 0.917
   load_context: 1.0
+  maintenance_window: 1.0
   neighbour_pv_consistency: 0.37
   neighbour_voltage_consistency: 0.958
   noise_level: 0.0
@@ -18,6 +19,7 @@ definite_rate_source:
   feeder_power_balance: check_power_v4.json
   frozen_run: check_power_v4.json
   load_context: check_power.json
+  maintenance_window: check_power_v4.json
   neighbour_pv_consistency: check_power.json
   neighbour_voltage_consistency: check_power_v4.json
   noise_level: check_power_v4.json
@@ -74,6 +76,22 @@ observations:
     sensor_noise:p: 21
     transformer_overload: 169
   load_context:
+    battery_charge_failure: 15
+    battery_discharge_failure: 15
+    delay_or_replay: 16
+    falsified_reporting: 19
+    frozen_or_dropout: 36
+    grid_voltage_event: 104
+    none:p: 1266
+    none:v: 1266
+    outage: 95
+    pv_underperformance: 6
+    sensor_bias:i: 16
+    sensor_bias:v: 15
+    sensor_drift:p: 16
+    sensor_noise:p: 21
+    transformer_overload: 169
+  maintenance_window:
     battery_charge_failure: 15
     battery_discharge_failure: 15
     delay_or_replay: 16
@@ -314,6 +332,26 @@ observed:
       sensor_drift:p: 15
       sensor_noise:p: 17
       transformer_overload: 156
+  maintenance_window:
+    no_planned_maintenance:
+      battery_charge_failure: 15
+      battery_discharge_failure: 15
+      delay_or_replay: 16
+      falsified_reporting: 19
+      frozen_or_dropout: 36
+      grid_voltage_event: 104
+      none:p: 1248
+      none:v: 1248
+      outage: 95
+      pv_underperformance: 6
+      sensor_bias:i: 16
+      sensor_bias:v: 15
+      sensor_drift:p: 16
+      sensor_noise:p: 21
+      transformer_overload: 169
+    planned_maintenance:
+      none:p: 18
+      none:v: 18
   neighbour_pv_consistency:
     pv_not_shared:
       none:p: 13
