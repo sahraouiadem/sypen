@@ -33,7 +33,8 @@ def make(catalogue=HOUSES, k=3):
 
 def sealed_card(v, cid="K-aaaa", sig=None, role="client", **kw):
     v.register_candidate(candidate(cid, sig))
-    return v.approve(cid, role, **kw)["card_id"]
+    v.approve(cid, role)
+    return v.publish(cid, role, **kw)["card_id"]
 
 
 Q = {"equipment_class": "meter_1ph", "top_k": 3}
@@ -67,10 +68,45 @@ def test_the_approver_is_on_the_ledger_never_on_the_card():
     assert "operator" in json.dumps(v.store.ledger_rows())
 
 
-def test_approving_twice_makes_one_card():
+def test_publishing_twice_makes_one_card():
     v, _ = make()
     first = sealed_card(v)
-    assert v.approve("K-aaaa", "operator")["card_id"] == first and len(v.store.card_list()) == 1
+    assert v.publish("K-aaaa", "operator")["card_id"] == first and len(v.store.card_list()) == 1
+
+
+# ---------------------------------------------------------------- approve, then publish (two decisions)
+def test_an_approval_alone_shares_nothing():
+    v, _ = make()
+    v.register_candidate(candidate())
+    assert v.approve("K-aaaa", "operator")["status"] == "approved"
+    assert v.store.card_list() == [] and not [r for r in v.store.ledger_rows() if r["body"]["event"] == "publish"]
+    assert v.summary()["counts"]["approved"] == 1
+
+
+def test_a_card_is_published_only_after_an_approval():
+    v, _ = make()
+    v.register_candidate(candidate())
+    with pytest.raises(Refused) as e:
+        v.publish("K-aaaa", "operator")
+    assert e.value.code == "state" and v.store.card_list() == []
+
+
+def test_publishing_an_approved_candidate_seals_it_and_marks_it_published():
+    v, _ = make()
+    cid = sealed_card(v, role="operator")
+    assert v.store.candidate_get("K-aaaa")["status"] == "published"
+    assert v.summary()["counts"]["sealed"] == 1 and v.summary()["counts"]["approved"] == 0
+    assert v.read(cid, "tunis-feeder").outcome is Outcome.OK
+
+
+@pytest.mark.parametrize("role", ["tech_manager", "ops", "agent"])
+def test_nobody_else_can_publish(role):
+    v, _ = make()
+    v.register_candidate(candidate())
+    v.approve("K-aaaa", "operator")
+    with pytest.raises(Refused) as e:
+        v.publish("K-aaaa", role)
+    assert e.value.code == "role" and v.store.card_list() == []
 
 
 # ---------------------------------------------------------------- minimum data
@@ -116,8 +152,9 @@ def test_the_index_holds_no_cause_text_only_ids_and_filters():
 def test_a_card_that_fewer_than_k_houses_could_match_is_refused_with_the_reason():
     v, _ = make(catalogue=HOUSES[:2])
     v.register_candidate(candidate())
+    v.approve("K-aaaa", "client")
     with pytest.raises(Refused) as e:
-        v.approve("K-aaaa", "client")
+        v.publish("K-aaaa", "client")
     assert e.value.code == "kanon" and "at most 2" in str(e.value) and "3 are needed" in str(e.value)
     assert v.store.candidate_get("K-aaaa")["status"] == "refused" and v.store.card_list() == []
 
@@ -125,8 +162,9 @@ def test_a_card_that_fewer_than_k_houses_could_match_is_refused_with_the_reason(
 def test_the_same_house_counted_twice_is_still_one():
     v, _ = make(catalogue=[("H1", VERDICT)] * 5)
     v.register_candidate(candidate())
+    v.approve("K-aaaa", "client")
     with pytest.raises(Refused):
-        v.approve("K-aaaa", "client")
+        v.publish("K-aaaa", "client")
 
 
 def test_the_signature_is_coarsened_only_as_far_as_k_needs():
@@ -276,10 +314,13 @@ def test_the_summary_follows_a_card_from_pending_to_revoked():
     v, _ = make()
     v.register_candidate(candidate("K-aaaa"))
     assert v.summary()["cards"][0]["stage"] == "pending" and v.summary()["counts"]["pending"] == 1
-    cid = v.approve("K-aaaa", "client")["card_id"]
+    assert v.approve("K-aaaa", "client")["status"] == "approved" and v.summary()["cards"][0]["stage"] == "approved"
+    cid = v.publish("K-aaaa", "client")["card_id"]
     s = v.summary()["cards"][0]
     assert s["stage"] == "sealed" and s["approved_by_role"] == "client" and s["card_id"] == cid
     assert "sfax-factory" in s["recipients"] and s["fingerprint"] and s["k"] == 3
+    assert s["verified_cause"] == "sensor_bias:v" and s["supported_checks"] == ["neighbour_voltage_consistency"]
+    assert s["content_hash"].startswith("sha256:")                     # this site's console shows its own card's face
     v.retrieve(SIG, **Q)
     assert v.summary()["cards"][0]["stage"] == "retrieved" and v.summary()["cards"][0]["retrieved_count"] == 1
     v.revoke(cid, "client", "duplicate")
@@ -346,9 +387,9 @@ def test_the_demo_tampering_is_undone_and_the_cards_work_again():
 def test_a_racing_second_approval_writes_no_second_publish_entry():
     v, _ = make()
     cid = sealed_card(v)                                             # the first approval won: one card, one publish entry
-    v.store._cands["K-aaaa"]["status"] = "pending"                   # the loser still sees the candidate pending ...
+    v.store._cands["K-aaaa"]["status"] = "approved"                  # the loser still sees the candidate unpublished ...
     real_get, seen = v.store.card_get, []
     v.store.card_get = lambda c: None if not seen and not seen.append(c) else real_get(c)       # ... and no card yet
-    assert v.approve("K-aaaa", "operator")["card_id"] == cid
+    assert v.publish("K-aaaa", "operator")["card_id"] == cid
     publishes = [r["body"] for r in v.store.ledger_rows() if r["body"]["event"] == "publish"]
     assert len(publishes) == 1 and publishes[0]["approved_by_role"] == "client" and len(v.store.card_list()) == 1

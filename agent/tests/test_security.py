@@ -69,11 +69,17 @@ def query(app, sig):
     return app.state.engine.ports.retrieval.query_cases(q)
 
 
+def publish(client, cid, headers, **kw):
+    """Approve, then publish: two decisions by a client or an operator."""
+    assert client.post(f"/v1/security/candidates/{cid}/approve", headers=headers).status_code == 200
+    return client.post(f"/v1/security/candidates/{cid}/publish", headers=headers, **kw)
+
+
 @pytest.fixture()
 def sealed(sec):
     client, app, vault, cat = sec
     cand = record_cause(client, cat)
-    card = client.post(f"/v1/security/candidates/{cand['candidate_id']}/approve", headers=CLI)
+    card = publish(client, cand["candidate_id"], CLI)
     assert card.status_code == 200, card.text
     return client, app, vault, cand, card.json()["card_id"]
 
@@ -150,6 +156,10 @@ def test_only_a_client_or_an_operator_approves(sec):
     assert client.post(f"/v1/security/candidates/{cid}/approve").status_code == 401
     assert vault.store.card_list() == []
     r = client.post(f"/v1/security/candidates/{cid}/approve", headers=OPR)
+    assert r.status_code == 200 and r.json()["status"] == "approved" and vault.store.card_list() == []   # nothing shared yet
+    for who in (DET, INS, TECH, OPS):
+        assert client.post(f"/v1/security/candidates/{cid}/publish", headers=who).status_code == 403
+    r = client.post(f"/v1/security/candidates/{cid}/publish", headers=OPR)
     assert r.status_code == 200 and r.json()["status"] == "sealed"
     ledger = client.get("/v1/security/ledger", headers=TECH).json()["entries"]
     assert ledger[0]["event"] == "publish" and ledger[0]["approved_by_role"] == "operator"
@@ -175,7 +185,7 @@ def test_a_card_that_too_few_houses_could_match_is_refused_with_the_reason(tmp_p
     client, _, vault, cat = build(tmp_path)
     cand = record_cause(client, cat)
     cat[:] = cat[:1]
-    r = client.post(f"/v1/security/candidates/{cand['candidate_id']}/approve", headers=CLI)
+    r = publish(client, cand["candidate_id"], CLI)
     assert r.status_code == 422 and "k-anonymity" in r.json()["detail"]
     ev = client.get("/v1/platform/events?after=0", headers=OPR).json()["events"]
     assert any(e["type"] == "card_refused" for e in ev) and vault.store.card_list() == []
@@ -237,18 +247,17 @@ def test_the_demo_tampering_can_be_undone_without_wiping_the_vault(sealed):
     assert "demo_restore" in ev and ev.count("publish") == 1                 # the restore is on the ledger, the card was not re-published
 
 
-def test_approving_a_revoked_card_again_seals_nothing_new(sealed):
+def test_publishing_a_revoked_card_again_seals_nothing_new(sealed):
     client, app, vault, cand, cid = sealed
     client.post("/v1/security/cards/" + cid + "/revoke", json={"reason": "reissue"}, headers=OPR)
-    again = vault.approve(cand["candidate_id"], "client")
+    again = vault.publish(cand["candidate_id"], "client")
     assert again["status"] == "revoked" and len(vault.store.card_list()) == 1 and query(app, cand["signature"]).hits == []
 
 
 def test_an_unauthorized_peer_read_alerts_the_technical_manager(tmp_path):
     client, app, vault, cat = build(tmp_path)
     cand = record_cause(client, cat)
-    cid = client.post(f"/v1/security/candidates/{cand['candidate_id']}/approve", json={"recipients": ["sfax-factory"]},
-                      headers=CLI).json()["card_id"]
+    cid = publish(client, cand["candidate_id"], CLI, json={"recipients": ["sfax-factory"]}).json()["card_id"]
     assert client.post("/v1/security/demo/unauthorized-read", json={"card_id": cid, "as_site": "sfax-factory"},
                        headers=OPS).status_code == 422                       # a recipient: the demo will not fake it
     r = client.post("/v1/security/demo/unauthorized-read", json={"card_id": cid, "as_site": "djerba-microgrid"},
@@ -351,3 +360,10 @@ def test_a_key_in_the_streams_query_never_reaches_the_access_log():
                             ("127.0.0.1:5", "GET", "/v1/platform/stream?after=3&key=sekret", "1.1", 200), None)
     assert RedactKey().filter(rec) and "sekret" not in rec.getMessage() and "after=3" in rec.getMessage()
     assert log_config()["handlers"]["access"]["filters"] == ["redact_key"]      # wired into uvicorn's own access handler
+
+
+def test_a_card_cannot_be_published_before_it_is_approved(sec):
+    client, _, vault, cat = sec
+    cid = record_cause(client, cat)["candidate_id"]
+    r = client.post(f"/v1/security/candidates/{cid}/publish", headers=OPR)
+    assert r.status_code == 409 and "approve it" in r.json()["detail"] and vault.store.card_list() == []

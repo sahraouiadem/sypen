@@ -170,15 +170,26 @@ class Vault:
             raise Refused("recipients", f"no public keys for {unknown}")
         return sorted(chosen | {self.site})        # the origin can always read its own cards
 
-    def approve(self, candidate_id: str, role: str, *, recipients: list[str] | None = None) -> dict:
-        """The one door from an anomaly to a shared card. Raises Refused (role, kanon, identity, recipients, state)."""
+    def approve(self, candidate_id: str, role: str) -> dict:
+        """A person agrees the lesson is right. Nothing is sealed or shared yet: that is `publish`, a second decision."""
+        self._need_approver(role)
+        cand = self._candidate(candidate_id)
+        if cand["status"] in ("approved", "published"):
+            return {"candidate_id": candidate_id, "status": cand["status"]}
+        if cand["status"] != "pending":
+            raise Refused("state", f"candidate {candidate_id} is {cand['status']}")
+        self.store.candidate_update(candidate_id, status="approved", decided_at=self._ts())
+        return {"candidate_id": candidate_id, "status": "approved"}
+
+    def publish(self, candidate_id: str, role: str, *, recipients: list[str] | None = None) -> dict:
+        """The one door from an approved lesson to a shared card. Raises Refused (role, kanon, identity, recipients, state)."""
         self._need_approver(role)
         cand = self._candidate(candidate_id)
         card_id = "N-" + hashlib.sha256(candidate_id.encode()).hexdigest()[:10]
         existing = self.store.card_get(card_id)
         if existing is None:
-            if cand["status"] != "pending":
-                raise Refused("state", f"candidate {candidate_id} is {cand['status']}")
+            if cand["status"] != "approved":
+                raise Refused("state", f"candidate {candidate_id} is {cand['status']}: approve it before publishing")
             body = cand["body"]
             ka = anonymise(body.get("signature") or {}, self.catalogue, self.k)
             if not ka.ok:
@@ -211,8 +222,8 @@ class Vault:
             self.index.upsert(card_id, self._card_signature(existing), equipment_class=existing["equipment_class"] or "",
                               valid_until=datetime.combine(datetime.fromisoformat(existing["valid_until"]).date(),
                                                            time.max, tzinfo=timezone.utc))
-        if cand["status"] == "pending":
-            self.store.candidate_update(candidate_id, status="approved", decided_at=self._ts())
+        if cand["status"] in ("pending", "approved"):
+            self.store.candidate_update(candidate_id, status="published", decided_at=self._ts())
         return self.public_card(existing)
 
     def _card_signature(self, row: dict) -> dict:
@@ -449,13 +460,17 @@ class Vault:
                 "candidate_status": cand["status"], "refusal": cand["reason"] if cand["status"] in ("refused", "declined") else "",
                 "approved_by_role": pub.get("approved_by_role") if pub else None,
                 "equipment_class": (card or {}).get("equipment_class") or cand["body"].get("equipment_class"),
+                # the face of this site's own lesson (the candidate, never a house): the console shows what it shares
+                "verified_cause": cand["body"].get("verified_cause"),
+                "supported_checks": list(cand["body"].get("supported_checks") or []),
+                "content_hash": pub.get("content_hash") if pub else None,
                 "recipients": pub.get("recipients") if pub else [], "fingerprint": card["fingerprint"] if card else None,
                 "k": card.get("k") if card else None, "valid_until": card.get("valid_until") if card else None,
                 "retrieved_count": reads, "denied_count": sum(1 for e in ev if e["event"] == "denied"),
                 "tamper_count": sum(1 for e in ev if e["event"] == "tamper_detected"),
                 "revoked": revoked, "revoked_reason": card.get("revoked_reason") if revoked else None})
         counts = {s: sum(1 for x in lifecycle if x["stage"] == s) for s in
-                  ("pending", "sealed", "retrieved", "revoked", "quarantined", "refused", "declined")}
+                  ("pending", "approved", "sealed", "retrieved", "revoked", "quarantined", "refused", "declined")}
         peers = []
         for s in self.keys.sites():
             try:

@@ -13,7 +13,8 @@ real and then verify through the same code a reader uses, so every alert is prod
     GET  /v1/security/stream                         tech_manager, ops   (SSE: open alerts, then new ones live)
     GET  /v1/security/noosphere/summary              operator, client, tech_manager, ops
     GET  /v1/security/candidates                     operator, client, tech_manager, ops
-    POST /v1/security/candidates/{id}/approve        client, operator    (k-anonymity, then sealed)
+    POST /v1/security/candidates/{id}/approve        client, operator    (the lesson is right; nothing is shared yet)
+    POST /v1/security/candidates/{id}/publish        client, operator    (approved only: k-anonymity, then sealed and shared)
     POST /v1/security/candidates/{id}/decline        client, operator
     POST /v1/security/cards/{card_id}/revoke         client, operator, tech_manager, ops (reason required)
     POST /v1/security/demo/tamper-card               ops
@@ -261,16 +262,22 @@ def router(vault, audit, require, settings, *, bus=None, role_of=None) -> APIRou
 
     # ---------------- approval: the only way an anomaly becomes a shared card ----------------
     @r.post("/v1/security/candidates/{candidate_id}/approve")
-    def approve(candidate_id: str, body: ApproveIn | None = None, role: str = Depends(require(*APPROVE))):
+    def approve(candidate_id: str, role: str = Depends(require(*APPROVE))):
+        out = handled(lambda: V().approve(candidate_id, role))
+        audit.append({"type": "card_approved", "candidate_id": candidate_id, "role": role})
+        return out
+
+    @r.post("/v1/security/candidates/{candidate_id}/publish")
+    def publish(candidate_id: str, body: ApproveIn | None = None, role: str = Depends(require(*APPROVE))):
         v = V()
         try:
-            out = handled(lambda: v.approve(candidate_id, role, recipients=(body.recipients if body else None)))
+            out = handled(lambda: v.publish(candidate_id, role, recipients=(body.recipients if body else None)))
         except HTTPException as exc:
             if exc.status_code in (422, 409):
                 audit.append({"type": "card_refused", "candidate_id": candidate_id, "role": role,
                               "reason": str(exc.detail)[:200]})
             raise
-        audit.append({"type": "card_approved", "candidate_id": candidate_id, "card_id": out["card_id"], "role": role})
+        audit.append({"type": "card_published", "candidate_id": candidate_id, "card_id": out["card_id"], "role": role})
         return out
 
     @r.post("/v1/security/candidates/{candidate_id}/decline")
