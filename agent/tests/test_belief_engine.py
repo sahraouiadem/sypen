@@ -46,3 +46,34 @@ def test_the_case_file_shows_the_weighing_and_the_best_check():
                         "phase_balance"], "used_checks": [], "case_channel": "p"}, 3000)
     assert "## The evidence weighs" in text and "frozen or dropout 60" in text
     assert "expected to tell you most: frozen_run" in text
+
+
+# ---------------------------------------------------------------- will a check answer here? (plan 2026-12-09, Task 5)
+CHANCE_TABLES = {"neighbour_voltage_consistency": {
+    "neighbours_normal": {"sensor_bias:v": 9, "none:v": 73},
+    "unsupported": {"sensor_bias:v": 1, "none:v": 927}}}
+
+
+def test_a_check_that_rarely_answers_for_the_likely_cause_shows_a_low_chance():
+    from energymind_agent.case.belief import answer_chance
+    low = answer_chance({NO_FAULT: 0.9, "sensor_bias": 0.1}, "neighbour_voltage_consistency", "v",
+                        alpha=1.0, tables=CHANCE_TABLES)
+    high = answer_chance({NO_FAULT: 0.1, "sensor_bias": 0.9}, "neighbour_voltage_consistency", "v",
+                         alpha=1.0, tables=CHANCE_TABLES)
+    assert low < 0.2 < 0.7 < high
+
+
+def test_a_check_without_a_measured_table_has_no_chance_shown():
+    from energymind_agent.case.belief import answer_chance
+    assert answer_chance({NO_FAULT: 1.0}, "phase_balance", "p", alpha=1.0, tables=CHANCE_TABLES) is None
+    text = CaseFile(incident_id="I-1", brief={}).render(
+        {"belief": {NO_FAULT: 1.0}, "supported_checks": ["no_such_table_check"], "checks_used": 0, "max_checks": 3},
+        2500)
+    assert "no_such_table_check" in text and "no_such_table_check (" not in text
+
+
+def test_the_budget_shows_the_chance_of_a_measured_check():
+    text = CaseFile(incident_id="I-1", brief={}).render(
+        {"belief": {NO_FAULT: 0.5, "sensor_bias": 0.5}, "supported_checks": ["neighbour_voltage_consistency"],
+         "checks_used": 0, "max_checks": 3, "case_channel": "v"}, 2500)
+    assert "neighbour_voltage_consistency (answers ~" in text

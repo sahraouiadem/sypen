@@ -65,8 +65,22 @@ class CaseFile(BaseModel):
         if state.get("used_checks"):
             parts.append(f"checks already run: {', '.join(state['used_checks'])}")
         if state.get("supported_checks"):
-            parts.append(f"checks this node supports: {', '.join(state['supported_checks'])}")
+            parts.append(f"checks this node supports: {', '.join(CaseFile._with_chance(state))}")
         return "; ".join(parts) or "unknown"
+
+    @staticmethod
+    def _with_chance(state: dict) -> list[str]:
+        """Plan 2026-12-09: each check with how likely it is to answer here (measured 'unsupported' counts)."""
+        if not state.get("belief"):
+            return list(state["supported_checks"])
+        from ..case.belief import answer_chance
+        from ..infra.runtime_config import default_config
+        alpha = default_config().investigation.belief_alpha
+        out = []
+        for chk in state["supported_checks"]:
+            p = answer_chance(state["belief"], chk, state.get("case_channel"), alpha=alpha)
+            out.append(chk if p is None else f"{chk} (answers ~{p * 100:.0f} %)")
+        return out
 
     @staticmethod
     def _weighs(state: dict) -> str:

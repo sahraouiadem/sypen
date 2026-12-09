@@ -127,12 +127,30 @@ def best_checks(belief: dict[str, float], candidates: list[str], channel: str | 
         expected = 0.0
         for outcome in table:
             post = update(belief, chk, outcome, channel, alpha=alpha, tables=tables)
-            liks = {s: _likelihood(table, outcome, cell, alpha) for s, cell in covered.items()}
-            mean = sum(liks.values()) / len(liks)        # an uncovered cause: the same mean `update` gives it
-            p_o = sum(p * liks.get(s, mean) for s, p in belief.items())
-            expected += p_o * _entropy(post)
+            expected += _p_outcome(belief, table, outcome, covered, alpha) * _entropy(post)
         out.append((chk, round(now - expected, 4)))
     return sorted(out, key=lambda x: -x[1])
 
 
-__all__ = ["NO_FAULT", "best_checks", "load_tables", "prior", "restrict", "tabled", "update"]
+def _p_outcome(belief: dict[str, float], table: dict, outcome: str, covered: dict[str, str], alpha: float) -> float:
+    """P(this outcome | the current belief), from the measured counts."""
+    liks = {s: _likelihood(table, outcome, cell, alpha) for s, cell in covered.items()}
+    mean = sum(liks.values()) / len(liks)        # an uncovered cause: the same mean `update` gives it
+    return sum(p * liks.get(s, mean) for s, p in belief.items())
+
+
+def answer_chance(belief: dict[str, float], check: str, channel: str | None, *, alpha: float,
+                  tables: dict | None = None) -> float | None:
+    """Plan 2026-12-09: how likely the check is to answer (not 'unsupported') under the current belief. None when no
+    study measured it for these causes: unknown, never 0."""
+    table = (tables if tables is not None else load_tables()).get(check)
+    if not table:
+        return None
+    cells = _cells(table)
+    covered = {s: cell for s in belief if (cell := _cell(s, channel, cells))}
+    if not covered:
+        return None
+    return round(1.0 - _p_outcome(belief, table, "unsupported", covered, alpha), 3)
+
+
+__all__ = ["NO_FAULT", "answer_chance", "best_checks", "load_tables", "prior", "restrict", "tabled", "update"]
