@@ -12,6 +12,10 @@ Everything below is in this repository. Open the file; PDFs are rebuilt from the
 | LightGBM and XGBoost only, 11 anomaly types (5 pages) | [EnergyMind_model_benchmark_lightgbm_xgboost.pdf](ml/EnergyMind_model_benchmark_lightgbm_xgboost.pdf) | same scripts, `--models lightgbm,xgboost` |
 | Research paper (7 pages) | [main.pdf](../paper/main.pdf) | [main.tex](../paper/main.tex), numbers in [NUMBERS.md](../paper/NUMBERS.md) |
 
+## Training code of LightGBM and XGBoost
+
+- [detector/single_house_models/](../detector/single_house_models/README.md): training scripts, saved models, results and how to reproduce
+
 ## Written reports (Markdown)
 
 - [Workflow and escalation](report/workflow-and-escalation.md): one alarm from start to finish, who decides what, one live walk
