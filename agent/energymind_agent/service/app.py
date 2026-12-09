@@ -106,11 +106,13 @@ def create_app(settings: Settings, *, ports: Ports, clock=None, policy=None, llm
     ports = dataclasses.replace(ports, execution=ports.execution or executor)
     # secure Noosphere cards: with a vault (EM_NOOSPHERE_DSN, or one passed in), search_cases reads only sealed cards
     # that verify for this site; without one, card sharing is off and /v1/security/* says so
-    from .security import build_vault, alert_audit
+    from .security import build_vault, alert_audit, head_anchor
     if vault is None:
         vault = build_vault(settings, audit=audit, store=store, clock=clock)
     elif getattr(vault, "on_alert", None) is None:
         vault.on_alert = alert_audit(audit)
+    if vault is not None and getattr(vault, "anchor", None) is None:
+        vault.anchor, vault.last_anchor = head_anchor(data / "ledger_head.json")
     if vault is not None:
         from ..adapters.vaulted import VaultedRetrieval
         ports = dataclasses.replace(ports, retrieval=VaultedRetrieval(vault, clock, ttl_s=settings.noosphere_certificate_ttl_s))

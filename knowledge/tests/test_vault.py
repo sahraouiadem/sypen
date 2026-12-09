@@ -219,6 +219,18 @@ def test_a_ledger_edit_deletion_or_reorder_breaks_the_chain():
         assert v.read(cid, "sfax-factory").outcome is Outcome.LEDGER_BROKEN
 
 
+def test_deleting_the_last_rows_is_caught_by_the_anchored_head():
+    v, _ = make()
+    heads = []
+    v.anchor, v.last_anchor = heads.append, lambda: heads[-1] if heads else None
+    cid = sealed_card(v)
+    v.read(cid, "sfax-factory")
+    assert v.check_ledger(record=False)["ok"] is True and heads[-1]["index"] == 1
+    v.store.raw_ledger().pop()                       # the chain alone still verifies: only the head notices
+    out = v.check_ledger(record=False)
+    assert out["ok"] is False and out["first_broken"] == 1
+
+
 def test_the_same_open_alert_is_counted_not_duplicated():
     v, _ = make()
     cid = sealed_card(v, recipients=["sfax-factory"])

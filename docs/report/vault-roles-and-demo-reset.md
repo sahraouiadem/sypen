@@ -32,3 +32,11 @@ The admin demo controls (tamper card, tamper ledger) record what they changed. T
 It puts back every edited ledger entry and card envelope, lifts the quarantine the failed check caused, checks the chain,
 and writes a `demo_restore` entry to the ledger and the audit log. The alerts the demo raised stay (acknowledge them in the
 console). A real tamper is not recorded here, so it is not undone.
+
+## The ledger head kept outside the database
+
+Each ledger append also writes the newest `(index, hash)` to `agent/data/stack/agent/ledger_head.json` (the agent's data
+folder, not the database). The chain check compares the ledger with it, so rows deleted from the **end** of the ledger
+(which leave a chain that still verifies on its own) are reported as `LEDGER_BROKEN` at the first missing index. Residual:
+someone who can write both the database and the agent's data folder can still rewrite both. If you start a **fresh vault
+database**, delete `ledger_head.json` too, or the first check reports the old head as missing.

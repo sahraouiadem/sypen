@@ -290,6 +290,15 @@ def test_the_noosphere_summary_follows_each_card_and_lists_the_peers(sealed):
     assert s["recent_reads"] and s["recent_reads"][0]["site"] == "tunis-feeder"
 
 
+def test_recent_reads_are_the_newest_once_the_ledger_passes_one_page(sealed, monkeypatch):
+    client, _, vault, _, _ = sealed
+    rows = [{"index": i, "event": "read", "site": f"s{i}"} for i in range(600)]
+    monkeypatch.setattr(vault, "ledger_page", lambda after=0, limit=50: {
+        "entries": rows[after:after + min(limit, 500)], "next": 0, "total": len(rows)})
+    s = client.get("/v1/security/noosphere/summary", headers=CLI).json()
+    assert [e["site"] for e in s["recent_reads"][:2]] == ["s599", "s598"]
+
+
 def test_card_integrity_and_a_recording_scan(sealed):
     client, _, vault, _, cid = sealed
     cards = client.get("/v1/security/cards", headers=TECH).json()["cards"]

@@ -114,6 +114,9 @@ class Vault:
         self.index, self.catalogue = index, catalogue or (lambda: [])
         self._now = now or (lambda: datetime.now(timezone.utc))
         self.on_alert = on_alert
+        # the chain head kept outside the database (the service's audit log): deleting trailing rows breaks the match
+        self.anchor: Callable[[dict], None] | None = None
+        self.last_anchor: Callable[[], dict | None] | None = None
         store.setup()
 
     # ------------------------------------------------------------ time and ledger helpers
@@ -121,7 +124,10 @@ class Vault:
         return self._now().isoformat()
 
     def _log(self, event: str, card_id: str, **detail) -> dict:
-        return self.store.ledger_append({"event": event, "card_id": card_id, "ts": self._ts(), **detail})
+        row = self.store.ledger_append({"event": event, "card_id": card_id, "ts": self._ts(), **detail})
+        if self.anchor:
+            self.anchor({"index": row["idx"], "hash": row["hash"]})
+        return row
 
     def snapshot(self) -> LedgerSnapshot:
         return LedgerSnapshot(self.store.ledger_rows())
@@ -336,6 +342,9 @@ class Vault:
     def check_ledger(self, *, record: bool = True) -> dict:
         rows = self.store.ledger_rows()
         broken = verify_chain(rows)
+        a = self.last_anchor() if broken is None and self.last_anchor else None
+        if a and (a["index"] >= len(rows) or rows[a["index"]]["hash"] != a["hash"]):
+            broken = min(a["index"], len(rows))         # rows the anchored head had are gone or rewritten
         if broken is not None and record:
             self._log("tamper_detected", LEDGER_WIDE, site=self.site, outcome=Outcome.LEDGER_BROKEN.value,
                       reason=f"chain breaks at entry {broken}")

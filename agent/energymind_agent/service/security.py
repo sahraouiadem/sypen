@@ -105,6 +105,19 @@ def alert_audit(audit):
     return push
 
 
+def head_anchor(path):
+    """The ledger's newest (index, hash), kept in a file outside the database: a row deleted from the end of the
+    ledger no longer matches it (review finding 6a). A fresh vault database needs this file deleted too."""
+    import json
+
+    def anchor(head: dict) -> None:
+        path.write_text(json.dumps(head), encoding="utf-8")
+
+    def last() -> dict | None:
+        return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+    return anchor, last
+
+
 def build_vault(settings, *, audit, store, clock):
     """The vault from the settings, or None when no Postgres DSN is set (card sharing is then simply off and the
     security routes say so). A DSN that cannot be reached, or missing site keys, stops the service at start."""
@@ -233,7 +246,9 @@ def router(vault, audit, require, settings, *, bus=None, role_of=None) -> APIRou
     @r.get("/v1/security/noosphere/summary", dependencies=[Depends(require(*SEE))])
     def summary():
         out = handled(lambda: V().summary())
-        out["recent_reads"] = [e for e in reversed(V().ledger_page(0, 500)["entries"]) if e["event"] == "read"][:20]
+        page = 500                                     # ledger_page's own cap
+        newest = V().ledger_page(max(0, V().ledger_page(0, 1)["total"] - page), page)["entries"]   # the last rows, not the first
+        out["recent_reads"] = [e for e in reversed(newest) if e["event"] == "read"][:20]
         return out
 
     @r.get("/v1/security/candidates", dependencies=[Depends(require(*SEE))])
