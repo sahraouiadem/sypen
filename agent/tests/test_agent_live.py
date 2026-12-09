@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 import yaml
 
+from doubles import FakeGrid
 from env import Env, planner_agent
 from energymind_agent.harness.groq_client import GroqLLM
 from energymind_agent.harness.ratelimit import RateLimiter
@@ -22,7 +23,9 @@ def test_the_real_model_investigates_and_concludes(tmp_path):
     llm = GroqLLM(cfg, api_key=key.get_secret_value(), limiter=RateLimiter(cfg["assumed_tpm"], cfg["assumed_rpd"]))
     env = Env(tmp_path, deadline_s=900)
     holder: list = []
-    eng = env.engine(agent=planner_agent(lambda: holder[0], env.audit, llm=llm), language="en")
+    # the fake grid gives intake the same neighbours the fake checks answer for (review 2026-12-09: without it the
+    # model was told "no neighbours" while the neighbour check answered)
+    eng = env.engine(agent=planner_agent(lambda: holder[0], env.audit, llm=llm), language="en", grid=FakeGrid())
     holder.append(eng)
     res = eng.investigate(env.request)
     trace = eng.trace_of(env.thread)
@@ -33,7 +36,8 @@ def test_the_real_model_investigates_and_concludes(tmp_path):
     print("RECOMMENDATION:", trace["recommendation"])
     print("EXPLANATION:", res.proposal.explanation.generator, res.proposal.explanation.text[:600])
     import json
-    out = REPO_ROOT / "results" / "agent" / "live_trace.json"
+    out = tmp_path / "live_trace.json"        # a run never rewrites the committed results/agent/live_trace.json
+    print("TRACE:", out)
     out.write_text(json.dumps({"note": "live Groq model, test-double grid services", "trace": trace,
                                "actions": [a.action for a in res.proposal.proposed_actions],
                                "explanation": res.proposal.explanation.model_dump(mode="json")},

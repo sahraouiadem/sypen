@@ -83,6 +83,27 @@ class CaseFile(BaseModel):
         return line
 
     @staticmethod
+    def _context(state: dict) -> str:
+        """Plan 2026-12-09 (Grounder): what intake already knows of the house, so the model does not spend a turn on it."""
+        import energymind_contracts as c
+
+        from ..engine.agentic import _ctx_summary
+        ctx = c.NodeContext.model_validate(state["context"])
+        s = _ctx_summary(ctx, top_neighbours=len(ctx.neighbours))
+        if state.get("context_source") == "verdict_only" or not (s["own_meter"] or s["boundary_meter"]
+                                                                  or s["neighbours"]):
+            return "only the alarm is known: no grid context (no meters, no neighbours) was available"
+        own = s["own_meter"]
+        parts = [f"{s['node']}: {s['asset_type']}" + (f" on feeder {s['feeder']}" if s["feeder"] else ""),
+                 f"own meter {own['meter_id']} ({', '.join(own['channels'])})" if own else "no own meter known",
+                 f"upstream meter {s['boundary_meter']}" if s["boundary_meter"] else "no upstream meter known"]
+        shown = [f"{n['asset_id']} (independent)" if n.get("independent") else n["asset_id"]
+                 for n in s["neighbours"][:6]]
+        more = s["neighbours_total"] - len(shown)
+        parts.append("neighbours: " + (", ".join(shown) + (f" +{more} more" if more > 0 else "") if shown else "none"))
+        return "; ".join(parts)[:600]
+
+    @staticmethod
     def _lead(state: dict) -> str:
         """Design 5.3: what the detector suspects and the check that tests it. A lead to test, never evidence."""
         from ..case.lead import lead_for
@@ -97,8 +118,10 @@ class CaseFile(BaseModel):
 
     def render(self, state: dict, max_tokens: int, *, turns_left: int | None = None) -> str:
         budget = max_tokens * _CHARS_PER_TOKEN
-        head = [f"# Incident {self.incident_id}", json.dumps(self.brief, ensure_ascii=False, default=str),
-                "## Causes (status set only by evidence the system applied)", self._causes(state)]
+        head = [f"# Incident {self.incident_id}", json.dumps(self.brief, ensure_ascii=False, default=str)]
+        if state.get("context"):
+            head += ["## The house on the grid", self._context(state)]
+        head += ["## Causes (status set only by evidence the system applied)", self._causes(state)]
         if state.get("model_suspect"):
             head += ["## The model's suspect", self._lead(state)]
         if state.get("belief"):

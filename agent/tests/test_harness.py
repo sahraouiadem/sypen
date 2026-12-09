@@ -235,3 +235,43 @@ def test_each_audited_turn_carries_its_result_summary_for_the_live_page(tmp_path
     run(loop, case, env)
     first = next(r for r in audit.read() if r["type"] == "agent_turn")
     assert "E-L1" in first["result"] and "L6_branch_kvl" in first["result"]
+
+
+# ---------------------------------------------------------------- the house on the grid (plan 2026-12-09, Task 4)
+_EX = Path(__file__).resolve().parents[2] / "contracts" / "examples"
+
+
+def _full_context():
+    from energymind_agent.case.context_intake import parse_node_context
+    ctx, _ = parse_node_context(json.loads((_EX / "26_node_context.json").read_text(encoding="utf-8")))
+    return ctx
+
+
+def test_the_case_file_shows_the_context_intake_already_has():
+    text = CaseFile(incident_id="I-1", brief={"node_id": "H12"}).render(
+        {"context": _full_context().model_dump(mode="json"), "context_source": "node_context"}, 2500)
+    head = text.split("## Tool results")[0]
+    assert "## The house on the grid" in head
+    assert "H13 (independent)" in head and "meter:J1" in head and "meter:H12" in head
+    assert "H11 (independent)" not in head and "H11" in head      # it shares H12's gateway gw-7: no independent witness
+    assert "P7 (independent)" not in head                 # an inferred neighbour with no own meter is no witness
+
+
+def test_a_verdict_only_context_says_nothing_is_known():
+    from energymind_agent.case.context_intake import from_verdict
+    from helpers import verdict
+    text = CaseFile(incident_id="I-1", brief={}).render(
+        {"context": from_verdict(verdict()).model_dump(mode="json"), "context_source": "verdict_only"}, 2500)
+    assert "no grid context" in text and "neighbours: none" not in text
+
+
+def test_a_large_context_stays_short_and_keeps_the_causes():
+    ctx = _full_context()
+    many = [ctx.neighbours[0].model_copy(update={"asset_id": f"H{k:02d}", "meter_id": f"meter:H{k:02d}"})
+            for k in range(20, 60)]
+    big = ctx.model_copy(update={"neighbours": many})
+    text = CaseFile(incident_id="I-1", brief={}).render(
+        {"context": big.model_dump(mode="json"), "context_source": "node_context",
+         "hyps": [{"kind": "sensor_bias", "status": "open"}]}, 2500)
+    section = text.split("## The house on the grid")[1].split("##")[0]
+    assert len(section) <= 600 and "+34 more" in section and "sensor_bias: open" in text
