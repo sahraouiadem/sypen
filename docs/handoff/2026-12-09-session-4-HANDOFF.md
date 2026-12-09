@@ -3,6 +3,26 @@
 Read first: `2026-12-09-session-3-HANDOFF.md` (environment, suites, open items) and this file. Phase 2 is due
 **12 Dec 2026**. Nothing has been pushed. **Ask the user before any `git push`.**
 
+## Update, later on 9 Dec (session 4b, "continue from the handoff")
+
+Done and committed (agent suite **998 passed, 4 skipped**; paper still 7 pages, `check_tex.py` OK; architecture PDF
+35 pages):
+- `6ab12eb`: the deadline watchdog's fallback (`engine/execution.py`) also reports the work done (`done=`; it falls
+  back to the minimal proposal if a hung state cannot be read). Stop reasons are now plain sentences in en/fr/ar
+  (locale key `template.stop_reasons`). A law the physics could not size gets its own sentence (`law_unsized`) instead
+  of "observed - V, expected - to - V". Tests in `test_explain.py` and `test_asset_causes.py` (the watchdog test fails
+  without the fix).
+- `aba2d0d`: Goal 2 wording in `docs/architecture/EnergyMind_Architecture.html` (Goal 2 row, the "No model" row, the
+  gate sentence) with the PDF re-rendered (`.superpowers/sdd/sunny-twirling-bumblebee-of-*/build_arch.py`, run with
+  system `python`), and one sentence in `paper/main.tex` (claim checker paragraph), compiled with tectonic.
+  **Gotcha:** `EnergyMind_Architecture.html` and `paper/main.tex` are CRLF. Edit them in binary mode or restore CRLF,
+  or the whole file shows as changed.
+- **Verified live** on run `83189fdf00`: the model's explanation states that the checks were undecided and why. A
+  template case lists "Asked neighbour_voltage_consistency, not decisive: the suspect's own deviation is below what
+  this check can see…" plus every law and check. The stack was restarted after `aba2d0d` and is running.
+
+Items 5 and 6 below are therefore **done**. Items 1 to 4 still need the user.
+
 ## Where things are
 
 - Worktree: `C:\Users\sahra\sypen\.claude\worktrees\energymind-platform-redesign-5764aa`, branch
@@ -111,9 +131,9 @@ verify, plus a readable decision log). See the challenge PDF in `C:\Users\sahra\
 3. Groq quota: all 8 keys rest often. Most live cases fall back to the template.
 4. From session 3: push the branch (ask first); clean the vault leftovers (card N-99cc98c408, 2 alerts); Figma
    screens; drop the `upload_synth` schema if unwanted; the Qdrant client/server version mismatch (1.20 vs 1.15.4).
-5. Small follow-ups: pass `done=` in the deadline watchdog (`engine/execution.py`). The template's last line
+5. ~~Small follow-ups~~ (done in 6ab12eb): pass `done=` in the deadline watchdog (`engine/execution.py`). The template's last line
    "Investigation stopped: tool_failure" is jargon when the cause is the model's quota.
-6. Reports: the architecture HTML/PDF and `paper/` do not yet describe the "not decisive, here is why" wording. Add a
+6. ~~Reports~~ (done in aba2d0d): the architecture HTML/PDF and `paper/` do not yet describe the "not decisive, here is why" wording. Add a
    line under Goal 2 (explainability) if the team wants it.
 
 ## Rules carried over (from memory and the user)
