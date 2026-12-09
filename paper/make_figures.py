@@ -87,7 +87,7 @@ def fig_pertype():
     short = {"localized_grid_outage": "grid outage", "sustained_undervoltage": "undervoltage", "transformer_overload": "overload",
              "battery_charge_failure": "batt. charge", "battery_discharge_failure": "batt. discharge", "pv_partial_shading": "PV shading",
              "meter_frozen": "meter frozen", "meter_dropout": "meter dropout", "meter_drift": "meter drift", "meter_noise": "meter noise",
-             "meter_bias_current": "current bias", "voltage_sensor_fault": "voltage sensor", "sensor_fault": "sensor fault", "falsified_under_report": "under-report",
+             "meter_bias_current": "current bias", "voltage_sensor_fault": "voltage sensor", "sensor_fault": "meter fault", "falsified_under_report": "under-report",
              "falsified_replay": "replay"}
     fig, ax = plt.subplots(figsize=(3.5, 2.7))
     y = list(range(len(items)))

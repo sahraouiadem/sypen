@@ -78,7 +78,7 @@ The agent is \texttt{gpt-oss-120b} \cite{openai2025gptoss} served by Groq on its
 \section{Data and Anomaly Simulation}\label{sec:data}
 \textbf{Feeder.} The feeder is a SimBench rural low-voltage grid \cite{meinecke2020simbench} adapted to Tunisia: 13 houses behind one 160\,kVA transformer, with four houses carrying rooftop PV and a battery. We use the year 2018 at 15-minute resolution (35\,040 steps per house).
 
-\textbf{Fourteen fault types.} Injected faults are physical events run through a power flow (grid outage, sustained undervoltage, transformer overload, battery charge and discharge failure, PV partial shading) and faults of the measurement chain (frozen meter, dropout, drift, noise, current bias, voltage-sensor fault), plus two kinds of tampering (under-reporting and replay of earlier readings). The platform reports four of them, drift, noise, current bias and voltage-sensor fault, as one type, \emph{sensor fault}, so it reports 11 types (Section~\ref{sec:detect}). The first version of the dataset that we used for the benchmark (v3) holds 492 events.
+\textbf{Fourteen fault types.} Injected faults are physical events run through a power flow (grid outage, sustained undervoltage, transformer overload, battery charge and discharge failure, PV partial shading) and faults of the measurement chain (frozen meter, dropout, drift, noise, current bias, voltage-sensor fault), plus two kinds of tampering (under-reporting and replay of earlier readings). The platform reports four of them, drift, noise, current bias and voltage-sensor fault, as one type, \emph{meter fault}, so it reports 11 types (Section~\ref{sec:detect}). The first version of the dataset that we used for the benchmark (v3) holds 492 events.
 
 \textbf{Splits.} The year is cut into 26 blocks of 14 days, assigned to train, validation or test \emph{before} injection, and every event lies inside one block. Four blocks are test: 728 house-days, 69\,888 house-steps. Features need the previous 28 days of each house, so the readings are not cut by split; labels say which rows belong to which split.
 
@@ -89,7 +89,7 @@ The agent is \texttt{gpt-oss-120b} \cite{openai2025gptoss} served by Groq on its
 \section{Detection and Explainability}\label{sec:detect}
 \textbf{Model.} The detector is an XGBoost classifier over 15 classes (normal plus the 14 types) using 148 features computed causally from raw meter, transformer and reference readings, with per-type thresholds and a review band near them. Features use 28 days of history (2\,688 steps), and a test pins that scoring a window with this history gives exactly the scores of scoring the whole year, which is what makes a live stream possible.
 
-\textbf{Reporting 11 types.} The model's four meter-fault types (drift, noise, current bias, voltage-sensor fault) share a symptom, a reading that is off, and an action, recalibrate the meter, and the model separates them only weakly. We report them as one type, \emph{sensor fault}, by merging on the model's output: the merged type is active when any of the four validation-tuned flags is, the truth is relabelled the same way, and no weight or threshold changes. Macro F1 rises from 0.666 over 14 types to 0.701 over 11, and the merged type finds 24 of its 24 events (20 of 24 before) with precision 0.63, recall 0.58 and F1 0.60. Alarm precision and recall, false alarms and the hard-negative result do not change. Part of the rise is arithmetic, since a confusion between two merged types is no longer an error: the two macro figures are not on the same scale. As a caveat, the detector lists at most two flags per step, so on 15 of 69\,888 steps the listed flags differ from the OR of the four thresholds.
+\textbf{Reporting 11 types.} The model's four meter-fault types (drift, noise, current bias, voltage-sensor fault) share a symptom, a reading that is off, and an action, recalibrate the meter, and the model separates them only weakly. We report them as one type, \emph{meter fault}, by merging on the model's output: the merged type is active when any of the four validation-tuned flags is, the truth is relabelled the same way, and no weight or threshold changes. Macro F1 rises from 0.666 over 14 types to 0.701 over 11, and the merged type finds 24 of its 24 events (20 of 24 before) with precision 0.63, recall 0.58 and F1 0.60. Alarm precision and recall, false alarms and the hard-negative result do not change. Part of the rise is arithmetic, since a confusion between two merged types is no longer an error: the two macro figures are not on the same scale. As a caveat, the detector lists at most two flags per step, so on 15 of 69\,888 steps the listed flags differ from the OR of the four thresholds.
 
 \textbf{Leakage audit.} Each feature is tested alone against the normal rows for each type; a pair with AUC $\ge 0.99$ is flagged and is \emph{expected} if the type is defined by that signal (an outage and zero voltage, a frozen meter and repeated values, a replay and readings identical to 24\,h earlier) and \emph{suspect} otherwise. The final audit has no suspect feature. On the earlier model, the audit led us to remove twelve (type, feature) pairs that used information only the simulator has, such as the exact appliance sum or an apparent-power check broken by the injection, and replace them with references built from the house's own history (Section~\ref{sec:history}).
 
@@ -197,12 +197,12 @@ All detector numbers are from the platform's own streaming runtime on the four t
 \label{fig:v3v4}
 \end{figure}
 
-\textbf{Per type.} Fig.~\ref{fig:pertype} gives precision, recall and F1 for each of the 11 reported types on v4. Grid outage (1.00) and replay (0.99) are solved. The weak types are battery discharge failure (F1 0.20), a frozen meter (0.49) and, taken together, sensor fault (0.60); before the merge, current bias (0.28) and drift (0.35) were weaker still.
+\textbf{Per type.} Fig.~\ref{fig:pertype} gives precision, recall and F1 for each of the 11 reported types on v4. Grid outage (1.00) and replay (0.99) are solved. The weak types are battery discharge failure (F1 0.20), a frozen meter (0.49) and, taken together, meter fault (0.60); before the merge, current bias (0.28) and drift (0.35) were weaker still.
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=\columnwidth]{fig_pertype.pdf}
-\caption{v4 test: F1 per reported type (bars, 11 types, sensor fault merged), with precision and recall.}
+\caption{v4 test: F1 per reported type (bars, 11 types, meter fault merged), with precision and recall.}
 \label{fig:pertype}
 \end{figure}
 
@@ -283,7 +283,7 @@ The one route to automatic closing that remains is a check that \emph{confirms t
 
 \textbf{The model.} One LLM, one run per case, on a free tier; a case could end differently on another run. We did not study the agent's reasoning failures as in \cite{riddell2026stalled}.
 
-\textbf{Weak spots.} Battery discharge failure (F1 0.20), frozen meter (0.49), sensor fault (0.60); 0.89 false alarms per house-day; alarms on 181 of 404 hard negatives.
+\textbf{Weak spots.} Battery discharge failure (F1 0.20), frozen meter (0.49), meter fault (0.60); 0.89 false alarms per house-day; alarms on 181 of 404 hard negatives.
 
 \textbf{Replay.} The live range replays the same two test weeks, so a card from a simulated inspection comes from the dataset's answer key. Cards are hints, never evidence.
 

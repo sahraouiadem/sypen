@@ -35,9 +35,12 @@ function Bar({ label, v, max = 1, tone = "bg-brand", right }: { label: string; v
   );
 }
 
+// the merged class is `sensor_fault` in the code and the results files; people read "meter fault"
+const typeName = (k: string) => (k === "sensor_fault" ? "meter fault" : k);
+
 function Merge({ d }: { d: Detector }) {
   if (!d.before || !d.merged) {
-    return <Unavailable what="the before and after of the sensor_fault merge" reason="the service reads a detector result that has no 'before' block. Point EM_DETECTOR_RESULTS at results/detector/v4_test_merged.json." />;
+    return <Unavailable what="the before and after of the meter-fault merge" reason="the service reads a detector result that has no 'before' block. Point EM_DETECTOR_RESULTS at results/detector/v4_test_merged.json." />;
   }
   const members = Object.values(d.merged).flat();
   const after = d.per_type ?? {};
@@ -56,8 +59,8 @@ function Merge({ d }: { d: Detector }) {
           <ul className="space-y-2">{members.map((m) => { const v = d.before!.per_type[m]; return typeof v === "string" ? null : <Bar key={m} label={m} v={v.f1} tone="bg-slate-400" />; })}</ul>
         </div>
         <div>
-          <p className="mb-3 text-[12px] font-semibold uppercase tracking-wider text-muted">After: one type, sensor_fault</p>
-          <ul className="space-y-2">{a && typeof a !== "string" && <Bar label={merged} v={a.f1} tone="bg-ok" />}</ul>
+          <p className="mb-3 text-[12px] font-semibold uppercase tracking-wider text-muted">After: one type, meter fault</p>
+          <ul className="space-y-2">{a && typeof a !== "string" && <Bar label={typeName(merged)} v={a.f1} tone="bg-ok" />}</ul>
           {a && typeof a !== "string" && <p className="num mt-4 text-[12.5px] text-muted">precision {a.precision.toFixed(3)} · recall {a.recall.toFixed(3)} · events found {a.events_found}/{a.events}</p>}
           <p className="mt-3 text-[12.5px] text-muted">The four types are one family of meter faults the model cannot tell apart from the readings alone; reporting them together is honest and scores higher.</p>
         </div>
@@ -96,7 +99,7 @@ export default function ResultsPage() {
         </Card>
 
         <Card>
-          <CardHead title="The detector before and after the sensor_fault merge" note="on test blocks it never trained on" />
+          <CardHead title="The detector before and after the meter-fault merge" note="on test blocks it never trained on" />
           <Async q={res} what="the detector results">{(r) => (r.detector_merged ?? r.detector) ? <Merge d={(r.detector_merged ?? r.detector)!} /> : <div className="p-5"><Unavailable what="the detector results" reason="no measurement file is configured on the service." /></div>}</Async>
         </Card>
 
@@ -140,7 +143,7 @@ export default function ResultsPage() {
             const rows = Object.entries(d.per_type).filter((e): e is [string, Exclude<PerType[string], string>] => typeof e[1] !== "string");
             return (
               <div className="grid grid-cols-[1.3fr_1fr] gap-8 p-5">
-                <ul className="space-y-2.5">{rows.sort((a, b) => b[1].f1 - a[1].f1).map(([k, v]) => <Bar key={k} label={k} v={v.f1} tone={v.f1 > 0.8 ? "bg-ok" : v.f1 > 0.5 ? "bg-brand" : "bg-warn-bar"} />)}</ul>
+                <ul className="space-y-2.5">{rows.sort((a, b) => b[1].f1 - a[1].f1).map(([k, v]) => <Bar key={k} label={typeName(k)} v={v.f1} tone={v.f1 > 0.8 ? "bg-ok" : v.f1 > 0.5 ? "bg-brand" : "bg-warn-bar"} />)}</ul>
                 <div className="space-y-3 text-[13.5px]">
                   <p>On <b>{d.houses}</b> houses and test blocks <b>{d.blocks?.join(", ")}</b>, an alarm is a real anomaly <b>{pct(d.detect?.precision)}</b> of the time and one is raised on <b>{pct(d.detect?.recall)}</b> of anomalous steps.</p>
                   {d.hard_negatives && <p className="text-muted">Of <b className="text-ink">{d.hard_negatives.windows}</b> normal events built to fool a detector (a cloud, a holiday), it alarmed on {d.hard_negatives.alarmed} ({pct(d.hard_negatives.alarmed_share)}). Each reaches the agent, which checks it against the physics before anything happens.</p>}

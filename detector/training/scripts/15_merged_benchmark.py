@@ -23,11 +23,11 @@ sf, nm = A["per_type"]["sensor_fault"], lambda l: l.replace("_", " ")
 assert abs(A["before"]["macro_f1"] - B["macro_f1"]) < 1e-12 and len(B["per_type"]) == 14 and len(A["per_type"]) == 11
 assert A["hard_negatives"]["alarmed"] == B["hard_negatives"]["alarmed"] == 181
 
-S = [Paragraph("Four sensor faults, one type: <i>sensor_fault</i>", s_title),
+S = [Paragraph("Four meter faults, one type: <i>meter fault</i> (code name sensor_fault)", s_title),
      Paragraph("Addendum to the model benchmark. Test blocks of dataset-v4, 13 houses, 69,888 steps. Same model, same "
                "thresholds: only the way the output is reported changed.", s_sub)]
 S.append(box(f"<b>Result.</b> Macro F1 goes from <b>{B['macro_f1']:.3f}</b> over 14 types to <b>{A['macro_f1']:.3f}</b> over 11. "
-             f"<i>sensor_fault</i>: precision {sf['precision']:.3f}, recall {sf['recall']:.3f}, F1 {sf['f1']:.3f}; "
+             f"<i>meter fault</i>: precision {sf['precision']:.3f}, recall {sf['recall']:.3f}, F1 {sf['f1']:.3f}; "
              f"<b>{sf['events_found']} of {sf['events']}</b> events found (before: "
              + ", ".join(f"{nm(m).replace('meter ', '').replace(' current', '')} {B['per_type'][m]['events_found']}/{B['per_type'][m]['events']}"
                          for m in MEMBERS) + "). Detection (anomaly or not) and false alarms are unchanged."))
@@ -54,20 +54,20 @@ for l, v in B["per_type"].items():
         a = A["per_type"][l]
         assert a == v or abs(a["f1"] - v["f1"]) < 1e-9
         rows.append([nm(l), f"{v['precision']:.3f}", f"{v['recall']:.3f}", f"{v['f1']:.3f}", f"{v['events_found']}/{v['events']}", "unchanged"])
-rows.append(["<b>sensor fault</b> (the four above)", f"<b>{sf['precision']:.3f}</b>", f"<b>{sf['recall']:.3f}</b>", f"<b>{sf['f1']:.3f}</b>",
+rows.append(["<b>meter fault</b> (the four above)", f"<b>{sf['precision']:.3f}</b>", f"<b>{sf['recall']:.3f}</b>", f"<b>{sf['f1']:.3f}</b>",
              f"<b>{sf['events_found']}/{sf['events']}</b>", "<b>new row</b>"])
 rows.append(["<b>Macro F1</b>", "", "", f"<b>{B['macro_f1']:.3f} (14 types) / {A['macro_f1']:.3f} (11 types)</b>", "", ""])
 n = len(rows) - 1
 S.append(table(rows, [58 * mm, 20 * mm, 20 * mm, 30 * mm, 24 * mm, 18 * mm], num_from=1,
                extra=[("BACKGROUND", (0, n - 1), (-1, n), LIGHT), ("SPAN", (3, n), (4, n))]))
-S.append(Paragraph("Steps labelled and flagged for sensor_fault: "
+S.append(Paragraph("Steps labelled and flagged for meter fault: "
                    f"{sf['steps_labelled']:,} and {sf['steps_flagged']:,}. Alarm episodes: {sf['alarm_runs']}, of which "
                    f"{sf['alarm_runs_on_an_event']} sit on a real event. Source: <font name='M'>results/detector/v4_test.json</font> "
                    "and <font name='M'>v4_test_merged.json</font>.", s_cap))
 
 plt.rcParams.update({"font.family": MPL_FONT, "font.size": 8.5, "axes.spines.top": False, "axes.spines.right": False})
 f, ax = plt.subplots(figsize=(6.3, 2.2), dpi=200)
-labs = [nm(m) for m in MEMBERS] + ["sensor fault (merged)"]
+labs = [nm(m) for m in MEMBERS] + ["meter fault (merged)"]
 vals = [B["per_type"][m]["f1"] for m in MEMBERS] + [sf["f1"]]
 bars = ax.barh(labs, vals, color=["#9ec5f4"] * 4 + ["#256abf"], height=0.6)
 for y, v in enumerate(vals):
@@ -94,10 +94,10 @@ S.append(Paragraph("A merged type only changes the name of an alarm, so detectio
 S.append(Paragraph("5. Limits", s_h))
 for t in ["Part of the gain comes from the arithmetic of merging, not from a better model: a confusion between two merged types "
           "is no longer an error. Macro F1 over 11 types and over 14 types are not the same scale.",
-          f"sensor_fault stays below the macro mean (F1 {sf['f1']:.3f} against {A['macro_f1']:.3f}, precision {sf['precision']:.3f}): {sf['alarm_runs']} alarm episodes, {sf['alarm_runs_on_an_event']} on a real event.",
+          f"meter fault stays below the macro mean (F1 {sf['f1']:.3f} against {A['macro_f1']:.3f}, precision {sf['precision']:.3f}): {sf['alarm_runs']} alarm episodes, {sf['alarm_runs_on_an_event']} on a real event.",
           "Simulated feeder, injected anomalies: not field performance. Six test events per original sensor type: small samples."]:
     S.append(Paragraph(t, s_bul, bulletText="•"))
 SimpleDocTemplate(str(OUT), pagesize=__import__("reportlab.lib.pagesizes", fromlist=["A4"]).A4, leftMargin=20 * mm, rightMargin=20 * mm,
-                  topMargin=16 * mm, bottomMargin=18 * mm, title="EnergyMind Tunisia: sensor_fault merge", author="EnergyMind").build(
+                  topMargin=16 * mm, bottomMargin=18 * mm, title="EnergyMind Tunisia: meter fault merge", author="EnergyMind").build(
     S, onFirstPage=footer_fn("EnergyMind Tunisia · Model benchmark addendum"), onLaterPages=footer_fn("EnergyMind Tunisia · Model benchmark addendum"))
 print("ok", OUT)
