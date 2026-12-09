@@ -54,6 +54,40 @@ Summary over all 5 events:
   that repair.
 - Event 1 (13 houses, after run): "policy denied every proposed action (evidence too old (71325s > 900s))".
 
+## Third run: the must-name list, and the free-lookups line removed (commit 095ec1a)
+
+`ml_impact_v4_after2.json`: same 5 events, same 14 keys. The case file now lists what the explanation must name: the
+open causes, the checks that could not answer, and the violated laws. The prompt line on free lookups is gone. This
+run predates the review fix (5ef6bea: the answer rate labelled as an estimate not to cite).
+
+| event | after: tokens / turns | after2: tokens / turns | claim-check repair (after → after2) |
+|---|---|---|---|
+| 0 | 31,370 / 7 | 28,779 / 7 | yes → no |
+| 1 | 38,392 / 8 | 27,126 / 6 | yes → yes |
+| 2 | 30,283 / 7 | 26,555 / 6 | yes → no |
+| 3 | 53,506 / 11 | 20,415 / 5 | yes → no |
+| 4 | 21,002 / 5 | 28,092 / 7 | yes → no |
+
+Summary over the 5 events:
+
+| | after | after2 |
+|---|---|---|
+| repair turns | 5 | 1 |
+| median tokens | 31,370 | 27,126 |
+| median turns | 7 | 6 |
+| unsupported share | 0.55 | 0.42 |
+| median time per case | 43 s | 33 s |
+| wrong repairs | 0 | 0 |
+
+- **The must-name list did what it was meant to.** The claim-check repair fell from 5 cases to 1. Event 1 still
+  failed: it left out sensor_bias, sensor_drift and sensor_scale.
+- **Tokens fell on 4 of 5 events.** Event 3 went back to its baseline size (53.5k → 20.4k).
+- **One real-event regression in support, not in safety.** On event 2 (a localized grid outage), `outage` was
+  *supported* in the after run and stays *open* in after2. The model spent a diagnostic on `evaluate_laws` instead of
+  the `load_context` check that supported it before. Nothing was ruled out: the true cause stays open and the case
+  still goes to a person. This is a model choice that varies between single passes; one pass cannot say whether it is
+  noise.
+
 ## Limits
 
 - 5 events, one pass per run.
