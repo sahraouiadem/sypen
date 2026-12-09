@@ -47,6 +47,14 @@ def calibrate(events: list[dict], *, limit: float, thresholds: list[float], min_
     return {"close_min": 1.0, "validated_causes": [], "reason": reason, "by_threshold": by}
 
 
+def calibrate_by_cause(events: list[dict], *, limit: float, thresholds: list[float], min_closures: int) -> dict[str, dict]:
+    """The same study per cause (the event's lead): each cause earns its own threshold, or stays at 1.0."""
+    groups: dict[str, list[dict]] = defaultdict(list)
+    for e in events:
+        groups[e["lead"]].append(e)
+    return {c: calibrate(g, limit=limit, thresholds=thresholds, min_closures=min_closures) for c, g in groups.items()}
+
+
 def _records(cfg, data, topo, calib, evs, step, window_steps):
     from ..detector.v3_verdict import TYPES
     from ..feeder.checks import Ctx, run_check
@@ -165,8 +173,10 @@ def main() -> None:
         start = dict(b)
         answers = 0
         outcomes = r["outcomes"] if r.get("by_channel") is None else r["by_channel"].get(chan, r["by_channel"]["p"])
+        applied = []
         for chk, _ in best_checks(b, list(EXPECTED), chan, alpha=agent_cfg.belief_alpha, tables=tables)[:2]:
             o = outcomes[chk]
+            applied.append([chk, o])
             b = update(b, chk, o, chan, alpha=agent_cfg.belief_alpha, tables=tables)
             answers += int(o != "unsupported")
         lead = max(b, key=b.get)
@@ -178,8 +188,10 @@ def main() -> None:
                     and b[lead] > start.get(lead, 0.0))            # the answers raised it (never on the model alone)
         replayed.append({"lead": lead, "p": round(float(b[lead]), 4), "prior_p": round(float(start.get(lead, 0.0)), 4),
                          "truth": r["kind"], "eligible": eligible,
-                         "block": r["block"], "split": r["split"], "type": r["type"]})
+                         "block": r["block"], "split": r["split"], "type": r["type"], "applied": applied,
+                         "house_id": r["house_id"], "hard_negative": r["type"] if r["kind"] == NO_FAULT else None})
     out = calibrate(replayed, limit=a.limit, thresholds=THRESHOLDS, min_closures=a.min_closures)
+    out["by_cause"] = calibrate_by_cause(replayed, limit=a.limit, thresholds=THRESHOLDS, min_closures=a.min_closures)
     out.update({"limit": a.limit, "min_closures": a.min_closures, "held_out_events": len(replayed),
                 "skipped": dict(skipped), "study_events": len(records), "events": replayed,
                 "note": "held-out = the detector's val and test blocks; likelihoods re-counted leaving the event's "

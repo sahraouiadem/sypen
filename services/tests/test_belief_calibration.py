@@ -2,7 +2,7 @@
 whose wrong automatic closures stay within the limit, with enough closures to say so; else 1.0, with the reason."""
 from __future__ import annotations
 
-from energymind_services.benchmark.belief_calibration import calibrate
+from energymind_services.benchmark.belief_calibration import calibrate, calibrate_by_cause
 
 THRESHOLDS = [0.80, 0.85, 0.90, 0.95, 0.99]
 
@@ -67,3 +67,15 @@ def test_closing_a_hard_negative_is_a_wrong_closure():
     events = [ev("frozen_or_dropout", 0.995, "frozen_or_dropout")] * 6 + [ev("frozen_or_dropout", 0.995, "no_fault")] * 2
     out = calibrate(events, limit=0.10, thresholds=THRESHOLDS, min_closures=5)
     assert out["by_threshold"]["0.99"]["wrong"] == 2 and out["close_min"] == 1.0
+
+
+def test_each_cause_gets_its_own_threshold():
+    ev = [{"lead": "delay_or_replay", "p": 0.99, "truth": "delay_or_replay", "eligible": True}] * 6        + [{"lead": "frozen_or_dropout", "p": 0.99, "truth": "no_fault", "eligible": True}] * 4        + [{"lead": "frozen_or_dropout", "p": 0.99, "truth": "frozen_or_dropout", "eligible": True}] * 2
+    out = calibrate_by_cause(ev, limit=0.10, thresholds=[0.95, 0.99], min_closures=5)
+    assert out["delay_or_replay"]["close_min"] == 0.99 and out["delay_or_replay"]["validated_causes"] == ["delay_or_replay"]
+    assert out["frozen_or_dropout"]["close_min"] == 1.0
+
+
+def test_a_cause_with_too_few_closures_never_closes():
+    ev = [{"lead": "sensor_bias", "p": 0.99, "truth": "sensor_bias", "eligible": True}] * 4
+    assert calibrate_by_cause(ev, limit=0.10, thresholds=[0.99], min_closures=5)["sensor_bias"]["close_min"] == 1.0
