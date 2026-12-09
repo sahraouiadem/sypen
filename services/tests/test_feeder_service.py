@@ -140,3 +140,38 @@ def test_estimate_is_on_a_separate_channel(client):
     est = c.EstimateResult.model_validate(client.post("/v1/estimates", json=body).json())
     assert est.channel == "estimate:v_l1" and est.method == "neighbour_median" and len(est.values) == 3
     assert all(200 < v < 260 for v in est.values)
+
+
+# ---------------------------------------------------------------- the planned-maintenance calendar (an operational record)
+def _with_calendar(service, monkeypatch, start, end):
+    import copy
+    data = copy.copy(service.data)
+    data.__dict__["calendar"] = pd.DataFrame([{"ref": "MW-1", "house_id": "house_07", "start": pd.Timestamp(start),
+                                               "end": pd.Timestamp(end), "kind": "gateway_work"}])
+    monkeypatch.setattr(service, "data", data)
+
+
+def _maintenance(client, key):
+    return c.CheckResult.model_validate(client.post("/v1/checks", json=check_req("maintenance_window", key=key)).json())
+
+
+def test_a_window_inside_planned_work_reads_planned_maintenance(client, service, monkeypatch):
+    _with_calendar(service, monkeypatch, DATA0 - timedelta(hours=2), DATA0 + timedelta(hours=1))
+    res = _maintenance(client, "mw-inside")
+    assert res.outcome == "planned_maintenance" and res.check.supported
+    assert "calendar:house_07" in res.source_lineage and "meter:house_07" not in res.source_lineage
+
+
+def test_a_window_outside_planned_work_reads_no_planned_maintenance(client, service, monkeypatch):
+    _with_calendar(service, monkeypatch, DATA0 + timedelta(days=1), DATA0 + timedelta(days=1, hours=2))
+    res = _maintenance(client, "mw-outside")
+    assert res.outcome == "no_planned_maintenance" and res.check.supported
+
+
+def test_without_a_calendar_the_check_is_unsupported_and_says_why(client, service):
+    assert service.data.calendar is None
+    caps = service.capabilities("house_07")
+    assert not next(x for x in caps.checks if x.check_id == "maintenance_window").runnable
+    res = _maintenance(client, "mw-none")
+    assert res.outcome == "unsupported" and not res.check.supported
+    assert res.check.note == "no maintenance calendar for this site"

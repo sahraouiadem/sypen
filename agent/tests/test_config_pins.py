@@ -11,7 +11,8 @@ def test_reasoning_version_is_the_pre_reorganisation_pin():
     # 2026-11-27: model_leads (the model's suspect and the check that tests it, design 5.3)
     # 2026-11-30: v4 - check_meter_agreement; eliminations the v4 study no longer backs moved out (not_frozen,
     # neighbours_moved on frozen_or_dropout; 12-01: upstream_moved too); meters_disagree rules out an outage (ADR-6)
-    assert REASONING.version == "sha256:81e2798442895968ee448918ef8715f195b2562c30b34f55a7ee5d1138f95c5b"
+    # 2026-12-09: maintenance_window (the planned-work calendar), no effects until the v4 study measures it
+    assert REASONING.version == "sha256:47c3e266fb4c0dd136a001bab366c2e440f6744b5e04eeab1d5026039084dad5"
 
 
 def test_runtime_config_version_is_the_sypen_llm_pin():

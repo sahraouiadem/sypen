@@ -38,6 +38,8 @@ const OUTCOME: Record<string, string> = {
   balance_broken: "The feeder's power does not add up: one reading is not what the grid carried.",
   meters_agree: "Yes: both meters read the same, so the reading is what the house really drew.",
   meters_disagree: "No: the second meter disagrees, so the main meter is the suspect.",
+  planned_maintenance: "Planned maintenance was under way on this house's link: a silent meter is expected.",
+  no_planned_maintenance: "No planned maintenance at that time.",
 };
 
 export function Checked({ d }: { d: Detail }) {

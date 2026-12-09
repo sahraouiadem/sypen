@@ -31,6 +31,7 @@ const CHECKS: Record<string, string> = {
   feeder_power_balance: "feeder power balance", neighbour_pv_consistency: "neighbours' solar",
   load_context: "load pattern", phase_balance: "phase balance", frozen_run: "frozen register",
   replay_match: "replayed values", noise_level: "noise level", check_meter_agreement: "second meter",
+  maintenance_window: "planned maintenance",
 };
 export const checkName = (id: string) => CHECKS[id] || String(id).replaceAll("_", " ");
 

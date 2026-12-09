@@ -302,6 +302,15 @@ def stat_check_meter(ctx: Ctx) -> dict | None:
     return {"stat": stat, "own": own, "meters": [], "observed": stat}
 
 
+def stat_maintenance(ctx: Ctx) -> dict | None:
+    """The site's planned-work calendar (an operational record, not a measurement): was work planned on this house's
+    link during the window? None where the site keeps no calendar: "nothing planned" is never assumed."""
+    rows = ctx.data.maintenance(ctx.node, ctx.start, ctx.end)
+    if rows is None:
+        return None
+    return {"stat": 1.0 if rows else 0.0, "own": None, "meters": [], "observed": float(len(rows))}
+
+
 STATS = {
     "neighbour_voltage_consistency": stat_neighbour_voltage,
     "upstream_voltage_consistency": stat_upstream_voltage,
@@ -313,7 +322,9 @@ STATS = {
     "replay_match": stat_replay,
     "noise_level": stat_noise,
     "check_meter_agreement": stat_check_meter,
+    "maintenance_window": stat_maintenance,
 }
+NO_CALENDAR = "no maintenance calendar for this site"
 
 
 # ---------------------------------------------------------------------- decisions
@@ -323,6 +334,12 @@ def _thr(calib: dict, check: str, node: str) -> float:
 
 
 def decide(check: str, st: dict | None, calib: dict, ctx: Ctx) -> CheckOutcome:
+    if check == "maintenance_window":          # a calendar, not a meter: it never counts as a meter source
+        lineage = [f"calendar:{ctx.node}"]
+        if st is None:
+            return CheckOutcome("unsupported", False, lineage=lineage, note=NO_CALENDAR)
+        return CheckOutcome("planned_maintenance" if st["stat"] > 0 else "no_planned_maintenance", True,
+                            observed=st["observed"], lineage=lineage)
     me = f"meter:{ctx.node}"
     if st is None:
         return CheckOutcome("unsupported", False, lineage=[me], note="cannot be evaluated: data or instrumentation missing")

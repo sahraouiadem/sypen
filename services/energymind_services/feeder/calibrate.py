@@ -54,7 +54,7 @@ def fit_calibration(data: FeederData, topo: Topology, cfg: dict) -> dict:
                 continue
             ctx = Ctx(data, topo, node, index[a], index[a] + n * step, ["v", "p"], dict(params))
             for check, fn in STATS.items():
-                if check == "load_context":
+                if check in ("load_context", "maintenance_window"):      # no clean-data threshold: a calendar
                     continue
                 try:
                     st = fn(ctx)

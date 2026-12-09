@@ -27,12 +27,14 @@ from ..lawdata.adapters import DatasetSeriesSource, SimbenchContextSource
 from ..lawdata.calibrate import load_tolerances
 from ..settings import calibration_dir, load_yaml
 from .calibrate import build_topology
-from .checks import STATS, Ctx, run_check
+from .checks import NO_CALENDAR, STATS, Ctx, run_check
 from .topology import Topology
 
 NORMAL_OUTCOMES = {"neighbours_normal", "upstream_normal", "balance_ok", "pv_not_shared", "within_known_pattern",
-                   "phase_balanced", "not_frozen", "no_replay", "noise_normal", "meters_agree"}
-LOCAL_CHECKS = ("load_context", "phase_balance", "frozen_run", "replay_match", "noise_level", "check_meter_agreement")
+                   "phase_balanced", "not_frozen", "no_replay", "noise_normal", "meters_agree",
+                   "no_planned_maintenance"}
+LOCAL_CHECKS = ("load_context", "phase_balance", "frozen_run", "replay_match", "noise_level", "check_meter_agreement",
+                "maintenance_window")
 
 
 # What each check READS (feeder/checks.py), so store mode fetches only that: the meters beyond the node's own, and the
@@ -215,6 +217,10 @@ class FeederService:
                 has = not self.store_mode and "meter2" in self.data.frame(asset_id).columns
                 add(cid, ["a second meter at the house"], [] if has else ["a second meter at the house"])
                 continue
+            if cid == "maintenance_window":             # only where the site keeps a planned-work calendar
+                has = not self.store_mode and self.data.calendar is not None
+                add(cid, ["a planned-maintenance calendar"], [] if has else ["a planned-maintenance calendar"])
+                continue
             add(cid, ["the house's own three-phase meter"], [])
         return c.CheckCapabilities(asset_id=asset_id, topology_snapshot_id=snapshot,
                                    calibration_version=self.calib["version"], checks=rows)
@@ -274,9 +280,11 @@ class FeederService:
             raise ServiceError("NOT_FOUND", f"unknown asset {node}")
         if not caps[req.check_id].runnable:
             o = None
+            calendar = req.check_id == "maintenance_window"
             check = c.PhysicsCheckV1(check_id=req.check_id, supported=False,
-                                     note="instrumentation missing: " + ", ".join(caps[req.check_id].missing))
-            outcome, lineage = "unsupported", [f"meter:{node}"]
+                                     note=NO_CALENDAR if calendar else
+                                     "instrumentation missing: " + ", ".join(caps[req.check_id].missing))
+            outcome, lineage = "unsupported", [f"calendar:{node}" if calendar else f"meter:{node}"]
         else:
             data, topo = self.data, self.topo
             if self.store_mode:

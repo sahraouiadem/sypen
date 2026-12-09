@@ -86,7 +86,8 @@ _TOOLS: list[tuple[str, str, type[BaseModel], bool]] = [
                       "voltage sensitivity, PV/battery bounds, thermal): verified, violated or not applicable with "
                       "what is missing. Costs one diagnostic.", LawArgs, False),
     ("run_check", "Run one supported feeder check on the node (neighbour/upstream voltage, power balance, PV "
-                  "neighbours, load context, frozen run, replay match, noise). Costs one diagnostic.", CheckArgs, False),
+                  "neighbours, load context, frozen run, replay match, noise, second meter, planned maintenance). "
+                  "Costs one diagnostic.", CheckArgs, False),
     ("simulate_hypothesis", "Simulate one cause on the grid model and compare with what was measured. Supports a "
                             "cause, never rules one out. Costs one diagnostic.", SimulateArgs, False),
     ("search_cases", "Search reviewed past cases compatible with this node. Hints only.", CasesArgs, False),

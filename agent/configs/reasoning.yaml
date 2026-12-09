@@ -135,6 +135,11 @@ checks:
                                    sensor_scale, sensor_noise], eliminates: [outage], channels: power}
       meters_agree: {supports: [demand_change, benign_new_load, benign_pv_ramp, outage, grid_voltage_event,
                                 transformer_overload], channels: power}
+  maintenance_window:
+    # 2026-12-09: the site's planned-work calendar (an operational record, not a meter): was work planned on this
+    # house's link during the window? Not yet measured: no effects until the v4 study backs them (Task 5, ADR-6).
+    lineage: independent
+    effects: {}
 
 # Causes considered for the affected channels, independent of the detector's label (rule 0: a label rules nothing out).
 default_hypotheses:

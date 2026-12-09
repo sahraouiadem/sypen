@@ -128,6 +128,10 @@ class StoreData:
             return pd.Series(dtype=float, index=pd.DatetimeIndex([], tz="UTC"))
         return self._upstream[channel]
 
+    def maintenance(self, house: str, start, end) -> None:
+        # shortcut: the measurement store carries no planned-work calendar; serve one when the backbone exposes it
+        return None
+
 
 def step_minutes_of(ctx: c.NodeContext) -> float | None:
     node = next((m for m in ctx.meters if m.location.asset_id == ctx.asset.asset_id), None)
