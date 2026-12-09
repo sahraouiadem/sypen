@@ -18,13 +18,13 @@ def _labels(rows):
     return lambda: [{**r, "start": pd.Timestamp(r["start"]), "end": pd.Timestamp(r["end"])} for r in rows]
 
 
-def make(case=CASE, injections=(), labels=(), delay_s=120, tickets=(), sent=None, closed=()):
+def make(case=CASE, injections=(), labels=(), delay_s=120, tickets=(), sent=None, closed=(), answer_key=True):
     sent = [] if sent is None else sent
     return Inspector(case_of=lambda inc: case, injections=lambda: list(injections), labels=_labels(labels),
                      open_tickets=lambda: list(tickets), report=lambda tid, body: sent.append((tid, body)),
                      closed_by_agent=lambda: list(closed),
                      fault_to_cause={"meter_frozen": "frozen_or_dropout", "localized_grid_outage": "outage"},
-                     delay_s=delay_s, now=lambda: NOW)
+                     delay_s=delay_s, now=lambda: NOW, answer_key=lambda: answer_key)
 
 
 def test_truth_prefers_the_visitors_injection():
@@ -97,3 +97,14 @@ def test_closing_a_hard_negative_as_a_fault_is_a_wrong_closure():
     ins = make(labels=[], closed=[{"incident_id": "INC-1", "node_id": "house_07", "verified_cause": "frozen_or_dropout"}])
     ins.hard_negatives = _labels(hn)
     assert ins.evaluation() == {"closed_by_agent": 1, "correct": 0, "wrong": 1, "unknown": 0}
+
+
+def test_an_upload_has_no_answer_key_so_only_a_try_it_fault_is_reported():
+    old = (NOW - timedelta(seconds=200)).isoformat()
+    tickets = [{"ticket_id": "INSP-1", "incident_id": "INC-1", "node_id": "house_07", "created_at": old}]
+    sent = []
+    make(tickets=tickets, sent=sent, answer_key=False).tick()
+    assert sent == []                          # "nothing found" would be a guess: a person reports instead
+    inj = [{"injection_id": "inj-1", "house": "house_07", "fault": "meter_frozen"}]
+    make(case={**CASE, "injected": "inj-1"}, injections=inj, tickets=tickets, sent=sent, answer_key=False).tick()
+    assert [b["finding"] for _, b in sent] == ["frozen_or_dropout"]

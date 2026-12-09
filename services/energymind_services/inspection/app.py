@@ -49,6 +49,7 @@ class Inspector:
                  fault_to_cause: dict[str, str] | None = None, delay_s: float = 90,
                  hard_negatives: Callable[[], list[dict]] | None = None,
                  scenarios: Callable[[], list[dict]] | None = None,
+                 answer_key: Callable[[], bool] = lambda: True,
                  now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)):
         self.case_of, self.injections, self.labels = case_of, injections, labels
         self.open_tickets, self.report, self.closed_by_agent = open_tickets, report, closed_by_agent
@@ -56,6 +57,7 @@ class Inspector:
         self.delay_s, self.now = float(delay_s), now
         self.hard_negatives: Callable[[], list[dict]] = hard_negatives or (lambda: [])
         self.scenarios: Callable[[], list[dict]] = scenarios or (lambda: [])
+        self.answer_key = answer_key       # False on an upload: only a Try-it fault has a known answer there
         self.done: set[str] = set()
 
     def truth(self, incident_id: str, house: str) -> dict:
@@ -91,6 +93,9 @@ class Inspector:
             if age < self.delay_s:
                 continue
             found = {k: v for k, v in self.truth(t["incident_id"], t["node_id"]).items() if k != "no_fault"}
+            if found["source"] != "injection" and not self.answer_key():
+                self.done.add(t["ticket_id"])     # no answer key: "nothing found" would be a guess; a person reports
+                continue
             self.report(t["ticket_id"], {**found, "simulated": True})
             self.done.add(t["ticket_id"])
             n += 1
@@ -169,7 +174,7 @@ def _http_inspector(settings: dict) -> Inspector:
         from ..data import testbed_db
         return testbed_db.truth_scenarios(dsn)
 
-    return Inspector(hard_negatives=hard_negatives, scenarios=scenarios,
+    return Inspector(hard_negatives=hard_negatives, scenarios=scenarios, answer_key=lambda: not upload(),
         case_of=lambda inc: get(f"{replay}/v1/replay/cases/{inc}", admin),
         injections=lambda: get(f"{replay}/v1/replay/injections", admin, []),
         labels=labels,

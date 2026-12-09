@@ -57,7 +57,9 @@ last timestamp; owner-only, `scripts/db/upload.sql`) and writes `services/config
   explains exactly as it does on the testbed.
 - **No scenarios**: the scenario picker is hidden (`GET /v1/replay/scenarios` and `/v1/replay/houses` answer 404).
 - **No answer key and no scoring**: nothing says what is "really" wrong, so no precision, recall or verdict score is computed,
-  and the simulated inspector has no truth to report. The agent's findings are findings, not graded answers.
+  and the simulated inspector does not report (it would only be guessing "nothing found"): an inspection ticket and
+  its work order stay open until a person closes them or records what they found on the case. A fault you break
+  yourself with Try it is the exception: its answer is known, so the inspector reports it. The agent's findings are findings, not graded answers.
 - **No transformer meter**: an upload carries houses only, so the checks that need the transformer's readings say they are
   unavailable.
 
