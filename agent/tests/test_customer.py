@@ -441,3 +441,74 @@ def test_a_case_under_the_shown_confidence_floor_is_not_listed(client):
     low["verdict"].update(label="measurement_problem", confidence=0.10, probs=[0.10, 0.10, 0.80])
     client.post("/v1/verdicts", json=low, headers=DET)
     assert client.get("/v1/platform/incidents", headers=OPR).json() == []     # a 45% case is listed: with_case tests
+
+
+# ---------------- my cases: what the agent found, in plain words, about my house only ----------------
+def test_a_finished_case_with_no_confirmed_cause_does_not_say_still_checking():
+    from energymind_agent.service.customer import plain_words
+    plain = load_platform_config()["customer"]["plain"]
+    still = plain_words({"causes": {}, "state": "investigating"}, plain)
+    done = plain_words({"causes": {"open": ["sensor_bias"]}, "state": "closed"}, plain)
+    assert still == plain["undecided"] and done == plain["closed_unresolved"] and done["title"] != still["title"]
+
+
+def test_other_homes_are_never_named_to_a_customer():
+    from energymind_agent.service.customer import mask_homes
+    text = "H99 and house_07 dropped together while H12 kept its voltage"
+    out = mask_homes(text, "H12", ["H12", "H99"])
+    assert "H99" not in out and "house_07" not in out and "H12" in out and "a neighbouring home" in out
+
+
+def test_my_case_carries_the_agents_diagnosis(with_case):
+    mid = with_case.get("/v1/customer/messages", headers=ME).json()["messages"][0]["id"]
+    m = with_case.get(f"/v1/customer/messages/{mid}", headers=ME).json()
+    assert set(m["diagnosis"]) == {"supported", "open", "ruled_out"}
+    assert "explanation" in m and (m["explanation"] is None or OTHER not in m["explanation"])
+    assert m["detected"]["label"] and "checks_used" in m and m["confidence"] is not None
+
+
+# ---------------- my equipment ----------------
+def test_my_equipment_is_added_listed_and_removed_for_my_house_only(client):
+    r = client.post("/v1/customer/equipment", json={"kind": "water_heater", "name": "Water heater", "power_w": 2000,
+                                                    "hours_per_day": 2}, headers=ME)
+    assert r.status_code == 201 and r.json()["item_id"].startswith("EQ-") and r.json()["house"] == HOUSE
+    assert [e["name"] for e in client.get("/v1/customer/equipment", headers=ME).json()["items"]] == ["Water heater"]
+    assert client.get("/v1/customer/equipment", headers=THEM).json()["items"] == []
+    iid = r.json()["item_id"]
+    assert client.delete(f"/v1/customer/equipment/{iid}", headers=THEM).status_code == 404       # not theirs
+    assert client.post("/v1/customer/equipment", json={"kind": "fridge", "name": "x", "power_w": 0, "hours_per_day": 1},
+                       headers=ME).status_code == 422
+    assert client.post("/v1/customer/equipment", json={"kind": "fridge", "name": "x", "power_w": 100, "hours_per_day": 25},
+                       headers=ME).status_code == 422
+    assert client.delete(f"/v1/customer/equipment/{iid}", headers=ME).status_code == 204
+    assert client.get("/v1/customer/equipment", headers=ME).json()["items"] == []
+    events = [e for e in client.get("/v1/platform/events", headers=OPR).json()["events"] if e["type"].startswith("equipment_")]
+    assert [e["type"] for e in events] == ["equipment_added", "equipment_removed"] and all(e["house"] == HOUSE for e in events)
+
+
+# ---------------- my weekly report ----------------
+def test_the_weekly_report_compares_two_weeks_and_splits_by_my_declared_devices(client):
+    client.post("/v1/customer/equipment", json={"kind": "water_heater", "name": "Water heater", "power_w": 2000,
+                                                "hours_per_day": 2}, headers=ME)
+    rep = client.get("/v1/customer/report", headers=ME).json()
+    assert rep["house"] == HOUSE and len(rep["days"]) == 7 and all(d["kwh"] is not None for d in rep["days"])
+    assert rep["this_week_kwh"] == pytest.approx(sum(d["kwh"] for d in rep["days"]), abs=0.05)
+    assert rep["last_week_kwh"] is not None and len(rep["by_hour_kw"]) == 24
+    assert rep["by_hour_kw"][19] > rep["by_hour_kw"][3]                         # the fake meter's evening peak
+    [dev] = rep["devices"]
+    assert dev["name"] == "Water heater" and dev["kwh"] == pytest.approx(28.0) and dev["estimated"] is True
+    assert rep["other_kwh"] == pytest.approx(max(0.0, rep["this_week_kwh"] - 28.0), abs=0.05)
+    assert "cases" in rep and client.get("/v1/customer/report", headers=OPR).status_code == 403
+
+
+def test_a_customer_sees_one_alert_per_incident_its_newest_version(with_case):
+    first = with_case.get("/v1/customer/messages", headers=ME).json()["messages"][0]["id"]
+    r = with_case.post(f"/v1/investigations/{first}/questions", json={"question": "Did the neighbours move too?"},
+                       headers=OPR)
+    assert r.status_code == 202
+    newest = r.json()["investigation_id"]
+    mine = with_case.get("/v1/customer/messages", headers=ME).json()["messages"]
+    assert [m["id"] for m in mine] == [newest]
+    # the old version still opens from an old link, and the report counts the incident once
+    assert with_case.get(f"/v1/customer/messages/{first}", headers=ME).status_code == 200
+    assert [c["id"] for c in with_case.get("/v1/customer/report", headers=ME).json()["cases"]] == [newest]

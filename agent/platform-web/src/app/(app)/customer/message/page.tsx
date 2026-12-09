@@ -8,7 +8,7 @@ import { post, why } from "@/lib/api";
 import type { MsgDetail, Series } from "@/lib/customer";
 import { KIND_TEXT, type Kind } from "@/lib/domain";
 import { useGet } from "@/lib/hooks";
-import { pct } from "@/lib/words";
+import { causeName, cap, LABELS, pct } from "@/lib/words";
 
 const KIND_WORDS: Record<Kind, string> = {
   real: "Something really happened on the network. STEG decides what to do.",
@@ -53,6 +53,33 @@ function Agree({ m, id }: { m: MsgDetail; id: string }) {
   );
 }
 
+function Found({ m }: { m: MsgDetail }) {
+  const d = m.diagnosis;
+  const col = (title: string, xs: string[], tone: "ok" | "warn" | undefined, empty: string) => (
+    <div className="rounded-lg border border-line px-4 py-3">
+      <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">{title}</p>
+      {xs.length ? <ul className="mt-2 flex flex-wrap gap-1.5">{xs.map((k) => <li key={k}><Chip tone={tone}>{cap(causeName(k))}</Chip></li>)}</ul>
+        : <p className="mt-2 text-[13px] text-muted">{empty}</p>}
+    </div>
+  );
+  return (
+    <Card>
+      <CardHead title="What the AI agent found" note="The same investigation STEG reads, about your home only" />
+      <div className="space-y-4 p-5">
+        <p className="text-[13.5px]">The detector on your meter flagged {m.detected.label ? LABELS[m.detected.label] ?? m.detected.label.replaceAll("_", " ") : "an unusual reading"}.
+          {" "}The agent then ran {m.checks_used ?? "its"} check{m.checks_used === 1 ? "" : "s"} on the readings{m.with_neighbours ? `, and compared them with ${m.with_neighbours} neighbouring home${m.with_neighbours === 1 ? "" : "s"} (not named here)` : ""}.</p>
+        <div className="grid grid-cols-3 gap-3">
+          {col("Cause it supports", d.supported, "warn", "None confirmed")}
+          {col("Still possible", d.open, undefined, "None left open")}
+          {col("Ruled out", d.ruled_out, "ok", "Nothing ruled out yet")}
+        </div>
+        {m.explanation ? <details className="rounded-lg bg-slate-50 px-4 py-3"><summary className="cursor-pointer text-[13px] font-semibold text-brand">Read the agent&apos;s full reasoning (the technical log STEG reads)</summary><p className="mt-2 whitespace-pre-line text-[13px] leading-relaxed text-slate-700">{m.explanation}</p></details>
+          : <p className="text-[13px] text-muted">{m.status === "open" ? "The agent is still investigating; its explanation appears here when it finishes." : "The agent wrote no explanation for this alert."}</p>}
+      </div>
+    </Card>
+  );
+}
+
 function View({ id }: { id: string }) {
   const q = useGet<MsgDetail>(`/v1/customer/messages/${encodeURIComponent(id)}`, { refetchMs: 15000 });
   const ser = useGet<Series>("/v1/customer/series?hours=24");
@@ -62,7 +89,7 @@ function View({ id }: { id: string }) {
       const kind = m.kind ? KIND_OF[m.kind] : undefined;
       return (
         <>
-          <Crumbs items={[{ href: "/customer/", label: "My home" }, { href: "/customer/messages/", label: "Messages" }, { label: "Message" }]} />
+          <Crumbs items={[{ href: "/customer/", label: "My home" }, { href: "/customer/messages/", label: "Alerts" }, { label: "Alert" }]} />
           <div className="grid grid-cols-[minmax(0,1fr)_340px] items-start gap-5">
             <Card className="p-7">
               <h1 className="text-[26px] font-semibold leading-tight tracking-tight">{m.title}</h1>
@@ -87,8 +114,9 @@ function View({ id }: { id: string }) {
             </aside>
           </div>
           <div className="mt-5 space-y-5">
+            <Found m={m} />
             <Card><CardHead title="What was done on your home" />
-              <ul className="space-y-2 p-5 text-[13.5px]">{m.ai_did.length ? m.ai_did.map((c, i) => <li key={i} className="flex gap-2"><Chip tone="ok">by the AI alone</Chip>{c}</li>) : <li className="text-muted">Nothing was changed on your installation.</li>}</ul></Card>
+              <ul className="space-y-2 p-5 text-[13.5px]">{m.ai_did.length ? Object.entries(m.ai_did.reduce<Record<string, number>>((a, c) => ({ ...a, [c]: (a[c] ?? 0) + 1 }), {})).map(([c, n]) => <li key={c} className="flex items-center gap-2"><Chip tone="ok">by the AI alone</Chip>{cap(c)}{n > 1 ? <span className="num text-muted">× {n}</span> : null}<span className="text-muted">· can be undone</span></li>) : <li className="text-muted">Nothing was changed on your installation.</li>}</ul></Card>
             <Card><CardHead title="Your readings, last 24 hours" note="Your own meter" />
               <div className="p-4"><Async q={ser} what="your readings">{(d) => d.main_kw ? <TimeChart t={d.t} lines={lines} unit="kW" height={200} /> : <Unavailable what="your readings" reason={d.missing.main ?? "the meter sent no power reading"} />}</Async></div></Card>
             <Agree m={m} id={id} />

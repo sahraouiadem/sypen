@@ -58,6 +58,9 @@ CREATE TABLE IF NOT EXISTS customer_replies (
 CREATE TABLE IF NOT EXISTS customer_requests (
   request_id TEXT PRIMARY KEY, house TEXT NOT NULL, subject TEXT NOT NULL, text TEXT NOT NULL, status TEXT NOT NULL,
   created_at TEXT NOT NULL, reply TEXT NOT NULL DEFAULT '', replied_at TEXT, replied_by TEXT);
+CREATE TABLE IF NOT EXISTS customer_equipment (
+  item_id TEXT PRIMARY KEY, house TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, power_w REAL NOT NULL,
+  hours_per_day REAL NOT NULL, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS executions (
   key TEXT PRIMARY KEY, execution_id TEXT NOT NULL, action_hash TEXT NOT NULL, state TEXT NOT NULL,
   detail TEXT NOT NULL, finished_at TEXT NOT NULL);
@@ -456,6 +459,23 @@ class Store:
                          + (f" WHERE {' AND '.join(where)}" if where else "") + " ORDER BY created_at DESC, request_id",
                          [v for v in (house, status) if v])
         return [dict(zip(self._REQ_COLS, r)) for r in rows]
+
+    # ---- the equipment a customer declares for their own house (their words, used for estimates only) ----
+    _EQ_COLS = ["item_id", "house", "kind", "name", "power_w", "hours_per_day", "created_at"]
+
+    def equipment_add(self, item: dict) -> None:
+        with self._tx() as db:
+            db.execute(f"INSERT INTO customer_equipment ({', '.join(self._EQ_COLS)}) VALUES (?,?,?,?,?,?,?)",
+                       [item[k] for k in self._EQ_COLS])
+
+    def equipment(self, house: str) -> list[dict]:
+        rows = self._all(f"SELECT {', '.join(self._EQ_COLS)} FROM customer_equipment WHERE house=? "
+                         "ORDER BY created_at, item_id", (house,))
+        return [dict(zip(self._EQ_COLS, r)) for r in rows]
+
+    def equipment_remove(self, house: str, item_id: str) -> bool:
+        with self._tx() as db:
+            return db.execute("DELETE FROM customer_equipment WHERE house=? AND item_id=?", (house, item_id)).rowcount == 1
 
     def request_reply(self, request_id: str, reply: str, by: str, now_iso: str) -> bool:
         with self._tx() as db:

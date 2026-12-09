@@ -1,6 +1,5 @@
 "use client";
 import Link from "next/link";
-import { MyRequests } from "@/components/Requests";
 import { Async, Card, CardHead, Chip, PageTitle } from "@/components/ui";
 import type { Messages } from "@/lib/customer";
 import { useGet } from "@/lib/hooks";
@@ -11,10 +10,10 @@ export default function MessagesPage() {
   const m = q.data?.messages ?? [];
   return (
     <>
-      <PageTitle title="Messages & requests" sub="What STEG told you about your home, and what you wrote to STEG." />
+      <PageTitle title="Alerts on my home" sub="Each time the system flags an unusual reading on your own meter, its AI agent investigates it and explains the cause here. Only your home: never your neighbours'." />
       <div className="space-y-5">
         <Card>
-          <CardHead title="Messages from STEG" note={<span className="num">{m.length}</span>} />
+          <CardHead title="Alerts and what the agent found" note={<span className="num">{m.length}</span>} />
           <Async q={q} what="your messages">{() => m.length ? (
             <ul>
               {m.map((x) => (
@@ -27,9 +26,8 @@ export default function MessagesPage() {
                 </li>
               ))}
             </ul>
-          ) : <p className="p-5 text-[13.5px] text-muted">No message yet.</p>}</Async>
+          ) : <p className="p-5 text-[13.5px] text-muted">No alert on your home. When the system flags an unusual reading, the agent's findings appear here.</p>}</Async>
         </Card>
-        <MyRequests />
       </div>
     </>
   );

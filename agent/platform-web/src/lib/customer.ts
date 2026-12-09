@@ -21,6 +21,20 @@ export type Msg = {
   id: string; incident_id: string; at: string | null; audience: string; status: "open" | "closed"; title: string; what_happened: string;
   kind: "real_event" | "data_problem" | "unknown" | "normal" | null; reply: Reply | null;
 };
-export type MsgDetail = Msg & { what_to_do: string; confidence: number | null; who_decides: string; decided_by: "person" | "ai" | "none"; ai_did: string[] };
+export type MsgDetail = Msg & {
+  what_to_do: string; confidence: number | null; who_decides: string; decided_by: "person" | "ai" | "none"; ai_did: string[];
+  state: string; diagnosis: { supported: string[]; open: string[]; ruled_out: string[] }; explanation: string | null;
+  detected: { label: string | null; suspect: string | null }; checks_used: number | null; with_neighbours: number;
+};
+
+export type Device = { item_id: string; house: string; kind: string; name: string; power_w: number; hours_per_day: number; created_at: string };
+export type Equipment = { house: string; items: Device[]; kinds: string[] };
+
+export type Report = {
+  house: string; days: { date: string; kwh: number | null }[]; this_week_kwh: number | null; last_week_kwh: number | null;
+  by_hour_kw: (number | null)[]; devices: { item_id: string; name: string; kind: string; kwh: number; share: number | null; estimated: boolean }[];
+  other_kwh: number | null; declared_exceeds_measured?: boolean; missing: string | null;
+  cases: { id: string; title: string; at: string | null }[]; window: { start: string; end: string };
+};
 
 export type Messages = { house: string; messages: Msg[] };

@@ -16,7 +16,7 @@ const NAV: Record<Space, { label: string; href: string }[]> = {
     { label: "History", href: "/steg/history/" }, { label: "Test lab", href: "/steg/lab/" },
   ],
   manager: [{ label: "Security", href: "/manager/" }, { label: "Cases", href: "/steg/cases/" }, { label: "Results", href: "/manager/results/" }],
-  customer: [{ label: "My home", href: "/customer/" }, { label: "Messages & requests", href: "/customer/messages/" }, { label: "My equipment", href: "/customer/equipment/" }],
+  customer: [{ label: "My home", href: "/customer/" }, { label: "Alerts on my home", href: "/customer/messages/" }, { label: "Requests to STEG", href: "/customer/requests/" }, { label: "My equipment", href: "/customer/equipment/" }, { label: "Weekly report", href: "/customer/report/" }],
 };
 const SPACE_NAME: Record<Space, string> = { steg: "STEG · Operator", manager: "Technical manager", customer: "Customer space" };
 

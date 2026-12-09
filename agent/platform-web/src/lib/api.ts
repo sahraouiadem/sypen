@@ -51,6 +51,7 @@ async function call<T>(method: string, path: string, body?: unknown, key?: strin
 
 export const get = <T,>(path: string) => call<T>("GET", path);
 export const post = <T,>(path: string, body: unknown = {}) => call<T>("POST", path, body);
+export const del = (path: string) => call<null>("DELETE", path);
 export const whoAmI = (key: string) => call<Me>("GET", "/v1/me", undefined, key);
 
 /** EventSource cannot send headers: the key goes in the query. */

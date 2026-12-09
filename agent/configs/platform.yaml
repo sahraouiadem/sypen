@@ -42,6 +42,8 @@ customer:
   comment_max: 500
   evening_hours: [18, 22]            # the evening peak, in the hours of the meter's own clock
   home_hours: 24
+  equipment_max: 30
+  equipment_kinds: [water_heater, air_conditioner, heater, fridge, washing_machine, dishwasher, oven, ev_charger, pump, lighting, tv_computer, solar_pv, battery, other]
   percent: 100                       # share -> percent in the sentences
   seconds_per_hour: 3600
   advice:
@@ -64,6 +66,7 @@ customer:
     by_kind:
       outage: {title: "A power cut", what_happened: "Your readings show that the supply to your home was interrupted.", what_to_do: "Keep your appliances unplugged if the power is back unexpectedly. STEG has been told."}
     undecided: {title: "We are looking at your readings", what_happened: "The system saw something unusual in your readings and is still checking what it is.", what_to_do: "Nothing is needed from you yet."}
+    closed_unresolved: {title: "Checked: no single cause confirmed", what_happened: "The system checked an unusual reading from your home. No single cause was confirmed; the causes it kept and ruled out are listed below.", what_to_do: "Nothing is needed from you. Tell us below if something changed in your home at that time."}
   who_decides:
     person: "A STEG operator decides what to do."
     ai: "The system handled this on its own, with steps that can be undone."

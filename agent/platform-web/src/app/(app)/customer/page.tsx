@@ -59,7 +59,7 @@ export default function MyHome() {
       </div>
 
       <Card>
-        <CardHead title="Messages from STEG" note={<span className="num">{fresh} to read</span>} right={<Link href="/customer/messages/" className="font-medium text-brand hover:underline">All messages</Link>} />
+        <CardHead title="Alerts on my home" note={<span className="num">{fresh} to read</span>} right={<Link href="/customer/messages/" className="font-medium text-brand hover:underline">All alerts</Link>} />
         <Async q={msgs} what="your messages">{() => m.length ? (
           <ul>
             {m.slice(0, 6).map((x) => (
