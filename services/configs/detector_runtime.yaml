@@ -21,6 +21,12 @@ features:
 stream:
   chunk: 1D                     # measured 2026-11-25: one day for 13 houses with 28 days of history = 21.5 s
   max_gap_steps: 1              # a node's windows separated by at most this many normal steps are one episode
+  min_alarm_steps: 2            # a house's alarm opens a case only once it is flagged this many steps (2 = 30 min);
+                                # shorter alarms are dropped, a visitor's Try-it fault never. Chosen 2026-12-09 on the
+                                # VALIDATION blocks 6/12/19/24: the longest wait that misses no injected fault there
+                                # (72/85 caught, as with 1) while dropping 241 of 447 false alarms. Test blocks, checked
+                                # once: cases that are real 42% -> 60%, faults caught 82/85 -> 79/85. The case opens on the
+                                # alarm's most confident step so far (stream._strongest), a real verdict of the model.
   event_margin_minutes: 30      # episodes of different nodes this close in time form one event (one incident)
   windows_posted_per_node: 1    # newest windows of each house per event
   explain: {methods: [shap], attach: best_fidelity}      # SHAP rides on each alarm; LIME on demand

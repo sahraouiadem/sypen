@@ -47,9 +47,11 @@ def _t(s: str) -> datetime:
     return datetime.fromisoformat(s)
 
 
-def group_events(verdicts: list[dict], step: timedelta, max_gap_steps: int, margin: timedelta) -> list[Event]:
+def group_events(verdicts: list[dict], step: timedelta, max_gap_steps: int, margin: timedelta,
+                 min_steps: int = 1) -> list[Event]:
     """Non-normal windows only. A node's windows separated by at most `max_gap_steps` normal steps form an episode;
-    episodes of any nodes whose spans come within `margin` of each other form one event (one feeder incident)."""
+    an episode of fewer than `min_steps` flagged windows is dropped (stream.min_alarm_steps); episodes of any nodes
+    whose spans come within `margin` of each other form one event (one feeder incident)."""
     alarms = sorted((v for v in verdicts if v["label"] != "normal"), key=lambda v: (v["node_id"], _t(v["start"])))
     episodes: list[list[dict]] = []
     for v in alarms:
@@ -59,6 +61,7 @@ def group_events(verdicts: list[dict], step: timedelta, max_gap_steps: int, marg
             episodes[-1].append(v)
         else:
             episodes.append([v])
+    episodes = [e for e in episodes if len(e) >= min_steps]
     episodes.sort(key=lambda e: _t(e[0]["start"]))
     events: list[Event] = []
     for ep in episodes:
@@ -92,6 +95,13 @@ class RunIdentity:
                              "runtime": {"minted_model_run_id": True, "producer_model_run_id": self.constant,
                                          "run": self.token}}
         return out
+
+
+def _strongest(vs: list[dict], keep: int) -> list[dict]:
+    """The `keep` most confident windows of one house's alarm (ties: the newest), in time order: a case is opened on
+    the alarm's strongest moment so far, a real verdict of the model, never a number made here."""
+    top = sorted(vs, key=lambda v: (float(v.get("confidence") or 0.0), _t(v["start"])))[-keep:]
+    return sorted(top, key=lambda v: _t(v["start"]))
 
 
 def _shift(v: dict, offset: timedelta) -> dict:
@@ -204,7 +214,7 @@ class StreamDriver:
         when scoring is done ({"phase": "scored", "events": n}) and after each event ({"phase": "event", "report"})."""
         ident = self._identity("events", start, end, nodes)
         events = group_events(self.score_range(start, end, nodes), self.step, int(self.s["max_gap_steps"]),
-                              timedelta(minutes=float(self.s["event_margin_minutes"])))
+                              timedelta(minutes=float(self.s["event_margin_minutes"])), int(self.s.get("min_alarm_steps", 1)))
         ident.model_version = self.model_version
         chosen = events[skip:None if limit is None else skip + limit]
         keep = int(self.s["windows_posted_per_node"])
@@ -245,9 +255,9 @@ class StreamDriver:
         per_node: dict[str, list[dict]] = {}
         for v in ev.verdicts:
             per_node.setdefault(v["node_id"], []).append(v)
-        posted = sorted((v for vs in per_node.values() for v in vs[-keep:]), key=lambda v: (_t(v["start"]), v["node_id"]))
+        posted = sorted((v for vs in per_node.values() for v in _strongest(vs, keep)), key=lambda v: (_t(v["start"]), v["node_id"]))
         report["posted_windows"] = len(posted)
-        artifacts = self._explain([vs[-1] for vs in per_node.values()], ident)
+        artifacts = self._explain([_strongest(vs, 1)[0] for vs in per_node.values()], ident)
         ids = self._post(report, posted, offset, ident, artifacts)
         if on_posted:
             on_posted(report)
@@ -282,7 +292,8 @@ class StreamDriver:
             if not chunks:
                 return False
             a, b = chunks.pop(0)
-            queue.extend(group_events(self.score_range(a, b, nodes), self.step, gap, margin))
+            queue.extend(group_events(self.score_range(a, b, nodes), self.step, gap, margin,
+                                      int(self.s.get("min_alarm_steps", 1))))
             ident.model_version = ident.model_version or self.model_version
             publish()
             return True
@@ -348,9 +359,20 @@ class StreamDriver:
             m = xs[len(xs) // 2] if xs else float(c["pace_default_s"])
             return min(max(m, float(c["pace_floor_s"])), float(c["pace_ceiling_s"]))
 
-        def start_next() -> None:
+        min_steps = int(self.s.get("min_alarm_steps", 1))
+
+        def ripe(e: Event) -> bool:
+            """A visitor's fault always opens its case; any other alarm once one house was flagged min_steps times."""
+            if e.injected or min_steps <= 1:
+                return True
+            counts: dict[str, int] = {}
+            for v in e.verdicts:
+                counts[v["node_id"]] = counts.get(v["node_id"], 0) + 1
+            return max(counts.values(), default=0) >= min_steps
+
+        def start_next(i: int) -> None:
             nonlocal current, k
-            ev = queue.pop(0)
+            ev = queue.pop(i)
             report = {"event": k, "nodes": ev.nodes, "data_start": ev.start.isoformat(), "data_end": ev.end.isoformat(),
                       "windows": len(ev.verdicts), "posted": 0, "artifacts": 0, "investigations": {}, "errors": [],
                       "injected": ev.injected}
@@ -366,8 +388,8 @@ class StreamDriver:
             per_node: dict[str, list[dict]] = {}
             for v in ev.verdicts:
                 per_node.setdefault(v["node_id"], []).append(v)
-            posted = sorted((v for vs in per_node.values() for v in vs[-keep:]), key=lambda v: (_t(v["start"]), v["node_id"]))
-            artifacts = self._explain([vs[-1] for vs in per_node.values()], ident)
+            posted = sorted((v for vs in per_node.values() for v in _strongest(vs, keep)), key=lambda v: (_t(v["start"]), v["node_id"]))
+            artifacts = self._explain([_strongest(vs, 1)[0] for vs in per_node.values()], ident)
             ids = self._post(report, posted, live - ev.end, ident, artifacts)
             for n in ev.nodes:
                 investigated[n] = ev.end
@@ -469,9 +491,13 @@ class StreamDriver:
                 injections.passed(t + self.step)
             place(alarms, injected)
             check_current()
-            if current is None and queue:
-                start_next()
-            pace = "fast" if current is None and not queue else "investigation"
+            # an alarm too short to open a case, whose house is quiet again, is dropped (stream.min_alarm_steps)
+            queue[:] = [e for e in queue if ripe(e) or aware(t + self.step) <= e.end + gap * self.step]
+            if current is None:
+                i = next((i for i, e in enumerate(queue) if ripe(e)), None)
+                if i is not None:
+                    start_next(i)
+            pace = "fast" if current is None and not any(ripe(e) for e in queue) else "investigation"
             step_s = float(c["quiet_step_s"]) if pace == "fast" else pace_s()
             spent = (self.ports.now() - tick0).total_seconds()
             rows = getattr(self, "last_rows", None)

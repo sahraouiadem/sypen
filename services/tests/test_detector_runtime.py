@@ -139,7 +139,7 @@ from energymind_services.detector.runtime.stream import Event, RunIdentity, Stre
 STEP = timedelta(minutes=15)
 D0 = pd.Timestamp("2018-11-02 10:00")
 NOW = datetime(2026, 11, 13, 12, 0, tzinfo=timezone.utc)
-SETTINGS = {**RUNTIME["stream"], "windows_posted_per_node": 4, "explain": {"methods": ["shap", "lime"]},
+SETTINGS = {**RUNTIME["stream"], "windows_posted_per_node": 4, "min_alarm_steps": 1, "explain": {"methods": ["shap", "lime"]},
             "wait": {"poll_s": 5, "wait_s": 60, "settled": ["awaiting_approval", "closed"]}}
 
 
@@ -156,7 +156,8 @@ class FakePlugin:
             t = pd.Timestamp(r["timestamp"]).tz_localize(TZ)
             out.append({"incident_id": f"I-{r.house_id}-{t:%Y%m%dT%H%M}", "node_id": r.house_id,
                         "start": t.isoformat(), "end": (t + STEP).isoformat(), "label": r.label,
-                        "probs": [0.1, 0.8, 0.1], "confidence": 0.8, "content_hash": f"sha256:{r.house_id}{t:%H%M}",
+                        "probs": [0.1, 0.8, 0.1], "confidence": float(r.get("conf", 0.8)),
+                        "content_hash": f"sha256:{r.house_id}{t:%H%M}",
                         "model_run_id": "run-1", "model_version": "fake-v1"})
         return out
 
@@ -169,9 +170,10 @@ class FakePlugin:
 
 
 class FakeSource:
-    def __init__(self, labels: dict):
-        """labels: {(house, step index): label}; everything else is normal."""
-        rows = [{"house_id": h, "timestamp": D0 + k * STEP, "x": 0.0, "label": labels.get((h, k), "normal")}
+    def __init__(self, labels: dict, conf: dict | None = None):
+        """labels: {(house, step index): label}; everything else is normal. conf: {(house, step): confidence}."""
+        rows = [{"house_id": h, "timestamp": D0 + k * STEP, "x": 0.0, "label": labels.get((h, k), "normal"),
+                 "conf": (conf or {}).get((h, k), 0.8)}
                 for k in range(24) for h in ("house_01", "house_02", "house_03")]
         self.df = pd.DataFrame(rows)
 
@@ -218,9 +220,9 @@ class FakePorts:
         self.clock += timedelta(seconds=s)
 
 
-def driver(labels, **kw):
+def driver(labels, conf=None, settings=None, **kw):
     fp = FakePorts(**kw)
-    return StreamDriver(FakePlugin(), FakeSource(labels), fp.ports(), SETTINGS, TZ, step=STEP), fp
+    return StreamDriver(FakePlugin(), FakeSource(labels, conf), fp.ports(), {**SETTINGS, **(settings or {})}, TZ, step=STEP), fp
 
 
 def run_events(labels, **kw):
@@ -573,3 +575,46 @@ def test_every_house_is_published_at_every_step():
     flagged = ticks[1]["summary"]["scores"]["house_02"]
     assert flagged["label"] == "measurement_problem" and flagged["p"] == 0.8
     assert ticks[0]["summary"]["scores"]["house_01"]["label"] == "normal" and ticks[0]["summary"]["scored_at"]
+
+
+# ---------------- an alarm opens a case only once it lasted min_alarm_steps; its strongest step is posted
+TWO = {"min_alarm_steps": 2, "windows_posted_per_node": 1}
+
+
+def test_the_shipped_runtime_waits_for_a_second_flagged_step():
+    assert load_yaml("detector_runtime.yaml")["stream"]["min_alarm_steps"] == 2      # the v4 runtime the platform runs
+
+
+def test_a_one_step_alarm_opens_no_case():
+    d, fp = driver({("house_01", 1): "measurement_problem"}, settings=TWO)
+    d.clock_mode(D0, D0 + 6 * STEP)
+    assert fp.verdicts == [] and fp.mounts == []
+
+
+def test_a_two_step_alarm_opens_its_case_on_the_second_step_with_its_strongest_step():
+    d, fp = driver({("house_01", 1): "measurement_problem", ("house_01", 2): "measurement_problem"},
+                   conf={("house_01", 1): 0.3, ("house_01", 2): 0.9}, settings=TWO, states={"INV-house_01": "investigating"})
+    _long_wait(d)
+    d.clock_mode(D0, D0 + 5 * STEP)
+    assert len(fp.verdicts) == 1 and fp.verdicts[0]["verdict"]["confidence"] == 0.9
+    assert fp.mounts[0]["data_t0"] == aware(3)                       # opened when the second step ended
+
+
+def test_one_normal_step_between_two_flagged_steps_still_makes_one_alarm():
+    d, fp = driver({("house_01", 1): "measurement_problem", ("house_01", 3): "measurement_problem"}, settings=TWO)
+    d.clock_mode(D0, D0 + 6 * STEP)
+    assert len(fp.verdicts) == 1
+
+
+def test_a_visitors_one_step_fault_still_gets_its_case():
+    d, fp = driver({("house_01", 3): "measurement_problem"}, settings=TWO)
+    d.clock_mode(D0, D0 + 8 * STEP, injections=_Visitor("house_01", 3))
+    assert [b["verdict"]["node_id"] for b in fp.verdicts] == ["house_01"]
+
+
+def test_events_mode_drops_short_alarms_and_posts_the_strongest_step():
+    labels = {("house_01", 2): "measurement_problem", **{("house_02", k): "physical_event" for k in range(8, 12)}}
+    d, fp = driver(labels, conf={("house_02", 9): 0.97}, settings=TWO)
+    reports = d.events_mode(D0, D0 + 24 * STEP)
+    assert [r["nodes"] for r in reports] == [["house_02"]]
+    assert [b["verdict"]["confidence"] for b in fp.verdicts] == [0.97]
