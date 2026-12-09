@@ -8,6 +8,8 @@ export type Incident = {
   proposal_status: string | null; escalation: string | null; actions: string[]; generator: string | null; pending: number;
   checks_used: number; llm_calls: number; updated_at: string;
   causes: { supported?: string[]; open?: string[]; eliminated?: string[] };
+  /** a person recorded its true cause: it is a Noosphere candidate already */
+  cause_recorded?: boolean;
   audience?: Audience;
   model_check?: ModelCheck | null;
 };

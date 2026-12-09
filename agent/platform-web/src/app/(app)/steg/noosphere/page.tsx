@@ -5,7 +5,10 @@ import { Async, Btn, Card, CardHead, Chip, PageTitle, Unavailable, cx } from "@/
 import { post, why } from "@/lib/api";
 import { useGet, useReducedMotion } from "@/lib/hooks";
 import { useMe } from "@/lib/session";
-import { cap, causeName } from "@/lib/words";
+import { cap, causeName, houseName } from "@/lib/words";
+import { headline } from "@/lib/domain";
+import Link from "next/link";
+import type { Incident } from "@/lib/types";
 
 type LifeCard = { candidate_id: string; card_id: string | null; stage: string; candidate_status: string; refusal: string; approved_by_role: string | null;
   equipment_class: string | null; verified_cause: string | null; supported_checks: string[]; content_hash: string | null;
@@ -145,6 +148,58 @@ function Column({ title, note, count, children }: { title: string; note: string;
   );
 }
 
+/** Decided anomalies whose cause nobody recorded yet: approving one records its cause and approves its card at once. */
+function ToApprove({ canDecide }: { canDecide: boolean }) {
+  const qc = useQueryClient();
+  const inc = useGet<Incident[]>("/v1/platform/incidents", { refetchMs: 10000 });
+  const [cause, setCause] = useState<Record<string, string>>({});
+  const [msg, setMsg] = useState<Record<string, { ok: boolean; t: string }>>({});
+  const [busy, setBusy] = useState<string | null>(null);
+  const rows = useMemo(() => (inc.data ?? []).filter((r) => ["closed", "awaiting_approval"].includes(r.state) && r.proposal_status
+    && !r.cause_recorded && ((r.causes.supported?.length ?? 0) + (r.causes.open?.length ?? 0)) > 0), [inc.data]);
+  const kinds = (r: Incident) => [...(r.causes.supported ?? []), ...(r.causes.open ?? [])];
+
+  async function approve(r: Incident) {
+    const id = r.investigation_id;
+    setBusy(id);
+    try {
+      const out = await post<{ candidate: { candidate_id: string } }>(`/v1/platform/incidents/${encodeURIComponent(id)}/outcome`,
+        { verified_cause: cause[id] ?? kinds(r)[0], source: "operator" });
+      await post(`/v1/security/candidates/${encodeURIComponent(out.candidate.candidate_id)}/approve`, {});
+      setMsg((m) => ({ ...m, [id]: { ok: true, t: "Approved. Its card waits under “Approved, not shared”: publish it when you choose." } }));
+      await qc.invalidateQueries({ predicate: (x) => /^\/v1\/(security|platform\/incidents)/.test(String(x.queryKey[0])) });
+    } catch (e) { setMsg((m) => ({ ...m, [id]: { ok: false, t: why(e) } })); }
+    finally { setBusy(null); }
+  }
+
+  return (
+    <Card className="mb-5">
+      <CardHead title={<>Anomalies to approve <span className="num ml-1 text-muted">{rows.length}</span></>} note="the agent decided; is the cause right?" />
+      <Async q={inc} what="the cases">{() => rows.length ? (
+        <ul className="divide-y divide-line">
+          {rows.slice(0, 12).map((r) => (
+            <li key={r.investigation_id} className="flex flex-wrap items-center gap-x-5 gap-y-2 px-5 py-3.5 text-[13px]">
+              <div className="min-w-[220px] flex-1">
+                <p className="font-semibold">{houseName(r.node ?? "")} · {headline(r)}</p>
+                <p className="text-[12px] text-muted">detector confidence <span className="num">{r.confidence == null ? "n/a" : `${Math.round(r.confidence * 100)} %`}</span>
+                  {" · "}<Link className="text-brand hover:underline" href={`/steg/case/?id=${encodeURIComponent(r.investigation_id)}`}>open the case</Link></p>
+              </div>
+              <label className="text-[12px] font-semibold">The cause
+                <select value={cause[r.investigation_id] ?? kinds(r)[0]} onChange={(e) => setCause((c) => ({ ...c, [r.investigation_id]: e.target.value }))}
+                  className="ml-2 rounded-lg border border-line bg-white px-2.5 py-1.5 text-[13px] font-normal">
+                  {kinds(r).map((k) => <option key={k} value={k}>{cap(causeName(k))}{r.causes.supported?.includes(k) ? " (supported)" : ""}</option>)}</select></label>
+              {canDecide ? <Btn variant="primary" disabled={busy === r.investigation_id} onClick={() => approve(r)}>Approve</Btn>
+                : <span className="text-[12.5px] text-muted">Only the STEG operator approves.</span>}
+              {msg[r.investigation_id] && <p role="status" className={cx("w-full text-[12.5px]", msg[r.investigation_id].ok ? "text-ok" : "text-danger")}>{msg[r.investigation_id].t}</p>}
+            </li>
+          ))}
+          {rows.length > 12 && <li className="px-5 py-2.5 text-[12.5px] text-muted">{rows.length - 12} more: the newest are first.</li>}
+        </ul>
+      ) : <p className="p-5 text-[13px] text-muted">No decided anomaly waits. A case appears here once the agent has decided it.</p>}</Async>
+    </Card>
+  );
+}
+
 function Workbench({ s, canDecide }: { s: Summary; canDecide: boolean }) {
   const qc = useQueryClient();
   const peers = s.peers.filter((p) => !p.this_site).map((p) => p.site);
@@ -176,6 +231,7 @@ function Workbench({ s, canDecide }: { s: Summary; canDecide: boolean }) {
         <h2 className="text-[18px] font-semibold tracking-tight">Review, then publish</h2>
         <p className="text-[13px] text-muted">Approving shares nothing. A card leaves this site only when you publish it.</p>
       </div>
+      <ToApprove canDecide={canDecide} />
       <div className="grid grid-cols-3 items-start gap-5">
         <Column title="Waiting for review" note="is the lesson right?" count={waiting.length}>
           {waiting.map((c) => (
@@ -188,7 +244,7 @@ function Workbench({ s, canDecide }: { s: Summary; canDecide: boolean }) {
               {note(c)}
             </div>
           ))}
-          {!waiting.length && <p className="text-[13px] text-muted">Nothing to review. Recording the true cause of a case makes a candidate here.</p>}
+          {!waiting.length && <p className="text-[13px] text-muted">Nothing here. Cards recorded from a case page wait here; the anomalies above go straight to approved.</p>}
         </Column>
 
         <Column title="Approved, not shared" note="choose who receives it" count={approved.length}>

@@ -208,7 +208,8 @@ def build_router(engine, store, audit, settings, require, ports, cfg_path: str |
     @r.get("/v1/platform/incidents", dependencies=see)
     def incidents():
         floor = float(live.get("hide_below", 0.0))
-        return [r for r in incident_rows(engine, store, pcfg)
+        recorded = {e.get("incident_id") for e in audit.read() if e.get("type") == "outcome_reviewed"}
+        return [{**r, "cause_recorded": r["incident_id"] in recorded} for r in incident_rows(engine, store, pcfg)
                 if r.get("confidence") is None or r["confidence"] >= floor][:live["incidents"]]
 
     @r.get("/v1/platform/incidents/{investigation_id}", dependencies=see)

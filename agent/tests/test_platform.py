@@ -320,6 +320,15 @@ def test_recording_the_true_cause_makes_a_candidate_card(app_client):
     assert any(e["type"] == "outcome_reviewed" and e["verified_cause"] == "sensor_bias" for e in trail)
 
 
+def test_a_case_row_says_whether_its_cause_was_recorded(app_client):
+    app_client.post("/v1/verdicts", json=verdict_body(), headers=DET)
+    row = app_client.get("/v1/platform/incidents", headers=OPR).json()[0]
+    assert row["cause_recorded"] is False                         # the Noosphere lists it among the anomalies to approve
+    app_client.post(f"/v1/platform/incidents/{row['investigation_id']}/outcome",
+                    json={"verified_cause": "sensor_bias", "source": "operator"}, headers=OPR)
+    assert app_client.get("/v1/platform/incidents", headers=OPR).json()[0]["cause_recorded"] is True
+
+
 def test_recording_before_a_proposal_is_refused(app_client):
     r = app_client.post("/v1/platform/incidents/INV-none-1/outcome",
                         json={"verified_cause": "sensor_bias", "source": "operator"}, headers=OPR)
