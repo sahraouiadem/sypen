@@ -143,6 +143,18 @@ def test_readings_columns_are_the_testbed_tables_columns():
     cols = re.findall(r'^\s+"([^"]+)" (double precision|text)', body, re.M)
     assert tuple(c for c, _ in cols) == up.READING_COLUMNS
     assert {c for c, t in cols if t == "text"} == up.TEXT_COLUMNS
+    body = sql.split("CREATE TABLE IF NOT EXISTS testbed.boundary (")[1].split(");")[0]
+    assert tuple(re.findall(r'^\s+"?([A-Za-z_]+)"? double precision', body, re.M)) == up.BOUNDARY_COLUMNS
+
+
+def test_with_no_transformer_meter_the_stream_spans_the_houses():
+    from types import SimpleNamespace
+    from energymind_services.detector.runtime.raw_stream import RawStreamSource
+    src = RawStreamSource.__new__(RawStreamSource)
+    t = pd.date_range("2018-03-01", periods=4, freq="15min")
+    src._trafo, src._houses = pd.DataFrame({"timestamp": pd.DatetimeIndex([])}), {"h1": pd.DataFrame({"timestamp": t})}
+    src.measured = SimpleNamespace(nodes=["h1"], source=SimpleNamespace())
+    assert src.span() == (t[0], t[-1])
 
 
 def test_the_topology_is_the_inventory_of_the_dataset():

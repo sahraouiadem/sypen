@@ -35,6 +35,10 @@ READING_COLUMNS = (
     "battery_discharge_power_w", "inverter_status", "backup_load_served_w", "unmet_backup_demand_w",
     "inverter_ac_output_w", "irradiance_w_m2", "module_temp_c", "app_tumble_dryer_W")
 TEXT_COLUMNS = frozenset({"transfer_switch_status", "inverter_status"})
+# testbed.boundary's columns: an upload has no transformer meter, so its boundary table has them and no rows (the
+# detector then reads them as missing readings); a test pins this list to testbed.sql
+BOUNDARY_COLUMNS = ("transformer_loading_percent", "transformer_P_kw", "transformer_Q_kvar", "transformer_U_pu",
+                    "other_feeders_P_kw")
 # every house has the main meter: the per-phase and total electrical readings the checks read; a PV house also its PV power
 REQUIRED = READING_COLUMNS[:22]
 REQUIRED_PV = ("P_PV_W",)
@@ -205,4 +209,4 @@ replay:
 """
 
 
-__all__ = ["READING_COLUMNS", "Report", "TEXT_COLUMNS", "check_slug", "render_config", "topology", "validate_folder"]
+__all__ = ["BOUNDARY_COLUMNS", "READING_COLUMNS", "Report", "TEXT_COLUMNS", "check_slug", "render_config", "topology", "validate_folder"]

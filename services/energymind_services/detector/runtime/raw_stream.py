@@ -93,6 +93,8 @@ class RawStreamSource:
 
     def span(self) -> tuple[pd.Timestamp, pd.Timestamp]:
         t = self._trafo["timestamp"]
+        if t.empty:                  # no transformer meter (an upload): the houses share one period (the upload validator)
+            t = self._house(self.nodes()[0])["timestamp"]
         return pd.Timestamp(t.iloc[0]), pd.Timestamp(t.iloc[-1])
 
     def _house(self, node: str) -> pd.DataFrame:

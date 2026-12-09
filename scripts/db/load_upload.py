@@ -66,7 +66,8 @@ def load(conn, slug: str, report: up.Report, *, replace: bool = False, app_role:
             for c in up.READING_COLUMNS)
         cur.execute(sql.SQL("CREATE TABLE {} (house_id text NOT NULL, ts timestamptz NOT NULL, {}, "
                             "PRIMARY KEY (house_id, ts))").format(ident(schema, "readings"), reading_cols))
-        cur.execute(sql.SQL("CREATE TABLE {} (ts timestamptz PRIMARY KEY)").format(ident(schema, "boundary")))
+        boundary_cols = sql.SQL(", ").join(sql.SQL("{} double precision").format(ident(c)) for c in up.BOUNDARY_COLUMNS)
+        cur.execute(sql.SQL("CREATE TABLE {} (ts timestamptz PRIMARY KEY, {})").format(ident(schema, "boundary"), boundary_cols))
         cur.execute(sql.SQL("CREATE TABLE {} (house_id text PRIMARY KEY)").format(ident(schema, "houses")))
         lt._copy_frame(cur, f"{schema}.readings", data, cols)
         lt._copy_frame(cur, f"{schema}.houses", pd.DataFrame({"house_id": sorted(report.frames)}), ["house_id"])
