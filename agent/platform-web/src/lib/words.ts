@@ -143,7 +143,8 @@ export function sentence(e: AuditEvent): string | null {
     case "watchdog_fallback": return "A stalled investigation received the safe fallback from the watchdog.";
     case "input_rejected": return `The verdict was refused: ${S(x.reason)}.`;
     case "investigation_timing": return `The automatic part took ${S(x.seconds)} s.`;
-    case "card_approved": return `A card was approved for sharing by the ${S(x.role)}.`;
+    case "card_approved": return `A lesson was approved by the ${S(x.role)}; it is not shared until it is published.`;
+    case "card_published": return `A card was published by the ${S(x.role)}: sealed for the chosen sites.`;
     case "card_declined": return `A candidate card was declined by the ${S(x.role)}.`;
     case "card_revoked": return `A shared card was withdrawn: ${S(x.reason)}.`;
     case "security_alert": return `Security alert: ${S(x.alert_kind).replaceAll("_", " ")} (${S(x.severity)}).`;

@@ -1,195 +1,290 @@
 "use client";
 import { useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import { Async, Btn, Card, CardHead, Chip, Dot, PageTitle, Unavailable, cx } from "@/components/ui";
-import { ApiError, post, why } from "@/lib/api";
+import { Async, Btn, Card, CardHead, Chip, PageTitle, Unavailable, cx } from "@/components/ui";
+import { post, why } from "@/lib/api";
 import { useGet, useReducedMotion } from "@/lib/hooks";
 import { useMe } from "@/lib/session";
 import { cap, causeName } from "@/lib/words";
 
 type LifeCard = { candidate_id: string; card_id: string | null; stage: string; candidate_status: string; refusal: string; approved_by_role: string | null;
-  equipment_class: string | null; recipients: string[]; fingerprint: string | null; k: number | null; valid_until: string | null;
+  equipment_class: string | null; verified_cause: string | null; supported_checks: string[]; content_hash: string | null;
+  recipients: string[]; fingerprint: string | null; k: number | null; valid_until: string | null;
   retrieved_count: number; denied_count: number; tamper_count: number; revoked: boolean; revoked_reason: string | null };
-type Summary = { site: string; k: number; counts: Record<string, number>; cards: LifeCard[]; peers: { site: string; this_site: boolean; fingerprint: string | null }[];
+type Peer = { site: string; this_site: boolean; fingerprint: string | null };
+type Summary = { site: string; k: number; counts: Record<string, number>; cards: LifeCard[]; peers: Peer[];
   alerts_open: number; ledger_entries: number; recent_reads: { event: string; card_id: string; site?: string; ts?: string }[] };
-type Candidate = { candidate_id: string; status: string; reason: string; equipment_class: string | null; verified_cause: string | null; origin: string | null; scope: string | null };
-type Design = { shared: { kind: string; what: string; example: string }[]; local: { what: string; why: string }[]; peers: { name: string; kind: string; status: string }[];
-  protocol: { text: string; status: string }[] };
+type Design = { shared: { kind: string; what: string; example: string }[]; local: { what: string; why: string }[] };
 
-const STAGES = ["Candidate", "Approved", "Sealed", "Retrieved", "Revoked"];
-const stageIndex = (s: string) => ({ pending: 0, sealed: 2, retrieved: 3, revoked: 4 } as Record<string, number>)[s] ?? -1;
 const KIND_TITLE: Record<string, string> = { case_card: "Case cards", calibration: "Calibration insights", detector_bundle: "Detector updates" };
+const SITE_NAME: Record<string, string> = { "tunis-feeder": "Tunis FDR-1", "tunis-2": "Tunis district 2", "sfax-factory": "Sfax factory", "djerba-microgrid": "Djerba microgrid" };
+const siteName = (s: string) => SITE_NAME[s] ?? cap(s.replaceAll("-", " "));
+const day = (d: string | null) => (d ? new Date(d).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "no expiry");
+const shortHash = (h: string | null) => (h ? `${h.replace("sha256:", "").slice(0, 10)}…` : "not sealed yet");
+const checkName = (c: string) => c.replaceAll("_", " ");
+const live = (c: LifeCard) => !!c.card_id && !c.revoked && c.stage !== "quarantined";
 
-function Network({ s, design }: { s: Summary | undefined; design: Design | undefined }) {
-  const reduced = useReducedMotion();
-  const live = (s?.peers ?? []).filter((p) => !p.this_site);
-  const names = new Set(live.map((p) => p.site.toLowerCase()));
-  const dashed = (design?.peers ?? []).filter((p) => ![...names].some((n) => p.name.toLowerCase().includes(n) || n.includes(p.name.toLowerCase().split(",")[0])));
-  const nodes = [...live.map((p) => ({ name: p.site, sub: p.fingerprint ? `key ${p.fingerprint.slice(0, 8)}` : "no key", live: true })), ...dashed.map((p) => ({ name: p.name, sub: p.kind, live: false }))];
-  const W = 860, H = 340, me = { x: 170, y: H / 2 };
-  const pos = nodes.map((n, i) => ({ ...n, x: 660, y: nodes.length === 1 ? H / 2 : 52 + (i * (H - 104)) / (nodes.length - 1) }));
-  const sent = (name: string) => (s?.cards ?? []).filter((c) => c.card_id && c.recipients.includes(name) && !c.revoked).length;
-  return (
-    <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="This site and its peer sites; sealed cards travel along the lines" className="w-full">
-      <defs><radialGradient id="g" cx="50%" cy="50%"><stop offset="0%" stopColor="#1d5fd1" stopOpacity="0.18" /><stop offset="100%" stopColor="#1d5fd1" stopOpacity="0" /></radialGradient></defs>
-      <circle cx={me.x} cy={me.y} r="150" fill="url(#g)" />
-      {pos.map((p, i) => {
-        const d = `M${me.x + 96} ${me.y} C ${me.x + 280} ${me.y}, ${p.x - 290} ${p.y}, ${p.x - 104} ${p.y}`;
-        const n = sent(p.name);
-        return (
-          <g key={p.name + i}>
-            <path d={d} fill="none" stroke={p.live ? "#1d5fd1" : "#9fb2cc"} strokeWidth={p.live && n ? 2.2 : 1.4} strokeDasharray={p.live ? undefined : "5 5"} />
-            {p.live && n > 0 && !reduced && Array.from({ length: Math.min(n, 3) }, (_, k) => (
-              <circle key={k} r="4.5" fill="#f5a524"><animateMotion dur="4s" begin={`${k * 1.3}s`} repeatCount="indefinite" path={d} /></circle>
-            ))}
-            <text x={(me.x + p.x) / 2 + 20} y={(me.y + p.y) / 2 - 10} textAnchor="middle" fontSize="11.5" fill="#5a6a7e">{p.live ? `${n} sealed card${n === 1 ? "" : "s"}` : "design: not connected"}</text>
-          </g>
-        );
-      })}
-      <g><rect x={me.x - 96} y={me.y - 46} width="192" height="92" rx="14" fill="#0b2547" />
-        <text x={me.x} y={me.y - 12} textAnchor="middle" fontSize="15" fontWeight="600" fill="#fff">Tunis FDR-1</text>
-        <text x={me.x} y={me.y + 8} textAnchor="middle" fontSize="12" fill="#b9c8dc">this site · live</text>
-        <text x={me.x} y={me.y + 28} textAnchor="middle" fontSize="11.5" fill="#6fa4ff">{s ? `k = ${s.k} · ${s.ledger_entries} ledger entries` : ""}</text></g>
-      {pos.map((p, i) => (
-        <g key={`n${i}`}><rect x={p.x - 104} y={p.y - 30} width="208" height="60" rx="12" fill={p.live ? "#fff" : "#f4f6fa"} stroke={p.live ? "#1d5fd1" : "#b9c8dc"} strokeDasharray={p.live ? undefined : "5 5"} />
-          <text x={p.x} y={p.y - 4} textAnchor="middle" fontSize="14" fontWeight="600" fill="#0f1b2d">{cap(p.name)}</text>
-          <text x={p.x} y={p.y + 14} textAnchor="middle" fontSize="11.5" fill="#5a6a7e">{p.sub}</text></g>
-      ))}
-    </svg>
-  );
+// ---------------------------------------------------------------- the network: sites around the idea, cards in flight
+const W = 1200, H = 560, CX = W / 2, CY = H / 2;
+
+function layout(peers: Peer[]) {
+  const n = Math.max(peers.length, 1);
+  const order = [...peers].sort((a, b) => Number(b.this_site) - Number(a.this_site));       // this site on the left
+  return order.map((p, i) => {
+    const a = Math.PI + (i * 2 * Math.PI) / n + (i % 2 ? 0.32 : -0.18);
+    const x = CX + 470 * Math.cos(a), y = CY + 205 * Math.sin(a);
+    const port = { x: CX + 300 * Math.cos(a), y: CY + 150 * Math.sin(a) };            // where the link's dot sits
+    return { ...p, x, y, port };
+  });
 }
 
-function Track({ c }: { c: LifeCard }) {
-  const at = stageIndex(c.stage);
-  const bad = c.stage === "quarantined" || c.stage === "refused" || c.stage === "declined";
+function Network({ s, focus, reduced }: { s: Summary; focus: string | null; reduced: boolean }) {
+  const nodes = layout(s.peers);
+  const at = Object.fromEntries(nodes.map((n) => [n.site, n]));
+  const origin = at[s.site];
+  const flying = s.cards.filter(live);
+  const recent = new Set(s.recent_reads.slice(0, 6).map((r) => r.site).filter(Boolean));
+  const received = (site: string) => flying.filter((c) => c.recipients.includes(site) && site !== s.site).length;
+  // a card's route: this site -> the recipient, arcing around the headline (never through it, never a straight wire)
+  const route = (to: (typeof nodes)[number]) => {
+    const mx = (origin.port.x + to.port.x) / 2 - CX, my = (origin.port.y + to.port.y) / 2 - CY;
+    const len = Math.hypot(mx, my);
+    // sites facing each other across the headline: pass under it, between the link and the lower sites
+    const dir = len < 60 ? { x: 0, y: 1 } : { x: mx / len, y: my / len }, out = len < 60 ? 240 : 320;
+    const c = { x: CX + mx + dir.x * out, y: CY + my + dir.y * out };
+    return `M${origin.port.x} ${origin.port.y} Q ${c.x} ${c.y} ${to.port.x} ${to.port.y}`;
+  };
+  const flights = flying.flatMap((c, ci) => c.recipients.filter((r) => r !== s.site && at[r]).map((r, ri) => ({ c, to: at[r], delay: (ci * 1.7 + ri * 0.9) % 6 })));
   return (
-    <ol className="flex items-center gap-1.5 text-[11.5px]" aria-label={`Stage: ${c.stage}`}>
-      {STAGES.map((st, i) => {
-        const done = at >= 0 && i <= at && !(i === 4 && at !== 4) && !(i === 3 && at < 3);
-        const skip = i === 1 && at >= 2;
-        return (
-          <li key={st} className="flex items-center gap-1.5">
-            <span className={cx("rounded-full px-2.5 py-1 font-medium", i === 4 && at === 4 ? "bg-danger-soft text-danger" : done || skip ? "bg-ok-soft text-ok" : "bg-slate-100 text-slate-400", i === at && "ring-2 ring-brand/40")}>{st}</span>
-            {i < STAGES.length - 1 && <span aria-hidden className="h-px w-3 bg-slate-300" />}
-          </li>
-        );
-      })}
-      {bad && <Chip tone="danger" className="ml-2">{c.stage}</Chip>}
-    </ol>
-  );
-}
+    <div className="relative" style={{ aspectRatio: `${W} / ${H}` }}>
+      <svg viewBox={`0 0 ${W} ${H}`} className="absolute inset-0 h-full w-full" aria-hidden>
+        <defs>
+          <radialGradient id="nx-core" cx="50%" cy="50%" r="50%"><stop offset="0%" stopColor="#6fd6e6" stopOpacity="0.12" /><stop offset="100%" stopColor="#6fd6e6" stopOpacity="0" /></radialGradient>
+          <linearGradient id="nx-fade" x1="0" x2="1"><stop offset="0%" stopColor="#6fd6e6" stopOpacity="0.55" /><stop offset="100%" stopColor="#6fd6e6" stopOpacity="0.05" /></linearGradient>
+        </defs>
+        <ellipse cx={CX} cy={CY} rx="330" ry="170" fill="url(#nx-core)" />
+        {nodes.map((n) => {
+          const bend = { x: (n.x + n.port.x) / 2 + (n.y < CY ? 30 : -30), y: (n.y + n.port.y) / 2 };
+          const toward = { x: n.port.x + (CX - n.port.x) * 0.35, y: n.port.y + (CY - n.port.y) * 0.35 };
+          return (
+            <g key={n.site}>
+              <path d={`M${n.x} ${n.y} Q ${bend.x} ${bend.y} ${n.port.x} ${n.port.y}`} fill="none" stroke="#6fd6e6" strokeOpacity={n.this_site || received(n.site) ? 0.7 : 0.3} strokeWidth="1.3" />
+              <path d={`M${n.port.x} ${n.port.y} L ${toward.x} ${toward.y}`} fill="none" stroke="url(#nx-fade)" strokeWidth="1" />
+              <circle cx={n.port.x} cy={n.port.y} r="4.5" fill="#6fd6e6" />
+              {!reduced && recent.has(n.site) && <circle cx={n.port.x} cy={n.port.y} r="4.5" fill="none" stroke="#6fd6e6"><animate attributeName="r" values="4.5;16" dur="2.4s" repeatCount="indefinite" /><animate attributeName="opacity" values="0.8;0" dur="2.4s" repeatCount="indefinite" /></circle>}
+            </g>
+          );
+        })}
+        {origin && flights.map(({ c, to, delay }, i) => {
+          const d = route(to);
+          const lit = !focus || focus === c.card_id;
+          return (
+            <g key={`${c.card_id}-${to.site}-${i}`} opacity={lit ? 1 : 0.15}>
+              <path d={d} fill="none" stroke="#6fd6e6" strokeOpacity={focus === c.card_id ? 0.8 : 0.16} strokeWidth={focus === c.card_id ? 1.6 : 1} strokeDasharray="3 6" />
+              {reduced
+                ? <rect x={to.port.x - 9} y={to.port.y - 26} width="18" height="12" rx="3" fill="#0b2547" stroke="#6fd6e6" />
+                : <g><rect x="-9" y="-6" width="18" height="12" rx="3" fill="#0b2547" stroke="#6fd6e6" strokeWidth="1.3" /><rect x="-5" y="-2" width="10" height="1.6" rx="0.8" fill="#6fd6e6" /><rect x="-5" y="1.4" width="6" height="1.6" rx="0.8" fill="#6fd6e6" opacity="0.6" />
+                    <animateMotion dur="5.5s" begin={`${delay}s`} repeatCount="indefinite" path={d} keyPoints="0;1;1" keyTimes="0;0.7;1" calcMode="spline" keySplines="0.22 1 0.36 1;0 0 1 1" /></g>}
+            </g>
+          );
+        })}
+      </svg>
 
-function Lifecycle({ s, canRevoke }: { s: Summary; canRevoke: boolean }) {
-  const qc = useQueryClient();
-  const [why_, setWhy] = useState<Record<string, string>>({});
-  const [note, setNote] = useState<Record<string, string>>({});
-  async function revoke(c: LifeCard) {
-    const reason = (why_[c.card_id!] ?? "").trim();
-    if (!reason) { setNote({ ...note, [c.card_id!]: "Say why the card is withdrawn." }); return; }
-    try { await post(`/v1/security/cards/${encodeURIComponent(c.card_id!)}/revoke`, { reason }); qc.invalidateQueries({ queryKey: ["/v1/security/noosphere/summary"] }); }
-    catch (e) { setNote({ ...note, [c.card_id!]: why(e) }); }
-  }
-  return (
-    <ul>
-      {s.cards.map((c) => (
-        <li key={c.candidate_id} className="border-b border-line px-5 py-4 last:border-0">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-[14px]"><b>{cap(c.equipment_class ?? "equipment")}</b> <span className="num text-[12px] text-muted">{c.card_id ?? c.candidate_id}</span></p>
-            <Track c={c} />
+      {nodes.map((n) => (
+        <div key={n.site} className="absolute -translate-x-1/2 -translate-y-1/2" style={{ left: `${(n.x / W) * 100}%`, top: `${(n.y / H) * 100}%` }}>
+          <div className={cx("min-w-[168px] rounded-xl border px-4 py-3 text-center shadow-[0_10px_30px_-10px_rgb(0_0_0/0.7)]",
+            n.this_site ? "border-[#6fd6e6]/70 bg-[#123560]" : "border-[#6fd6e6]/25 bg-[#0e2a4d]")}>
+            <p className="text-[15px] font-semibold tracking-tight text-white">{siteName(n.site)}</p>
+            <p className="mt-0.5 text-[12px] text-[#b9c8dc]">{n.this_site ? "this site · sends" : `${received(n.site)} card${received(n.site) === 1 ? "" : "s"} received`}</p>
+            <p className="num mt-1 text-[11px] text-[#8fd9e6]">{n.fingerprint ? `key ${n.fingerprint.slice(0, 8)}` : "no key enrolled"}</p>
           </div>
-          <p className="mt-2 flex flex-wrap items-center gap-1.5 text-[12px]">
-            {c.card_id && <Chip tone="brand">signed Ed25519</Chip>}{c.card_id && <Chip tone="brand">sealed AES-256-GCM</Chip>}
-            {c.k != null && <Chip tone="ok">k-anonymous, k = {c.k}</Chip>}
-            {c.approved_by_role && <Chip>approved by {c.approved_by_role}</Chip>}
-            {c.recipients.length > 0 && <Chip>for {c.recipients.join(", ")}</Chip>}
-            {c.retrieved_count > 0 && <Chip tone="ok">retrieved {c.retrieved_count}×</Chip>}
-            {c.denied_count > 0 && <Chip tone="warn">{c.denied_count} read refused</Chip>}
-            {c.tamper_count > 0 && <Chip tone="danger">{c.tamper_count} tamper alert{c.tamper_count === 1 ? "" : "s"}</Chip>}
-            {c.valid_until && <span className="text-muted">valid until {new Date(c.valid_until).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}</span>}
-          </p>
-          {c.refusal && <p className="mt-2 text-[12.5px] text-warn">{c.refusal}</p>}
-          {c.revoked && <p className="mt-2 text-[12.5px] text-danger">Withdrawn{c.revoked_reason ? `: ${c.revoked_reason}` : ""}. Retrieval stopped at once.</p>}
-          {canRevoke && c.card_id && !c.revoked && c.stage !== "quarantined" && (
-            <div className="mt-3 flex items-center gap-2">
-              <label className="sr-only" htmlFor={`rv-${c.card_id}`}>Why withdraw it</label>
-              <input id={`rv-${c.card_id}`} value={why_[c.card_id] ?? ""} onChange={(e) => setWhy({ ...why_, [c.card_id!]: e.target.value })} placeholder="Why withdraw it: wrong, outdated, a duplicate"
-                className="w-72 rounded-lg border border-line px-3 py-1.5 text-[12.5px] outline-none focus:border-brand" />
-              <Btn variant="danger" className="py-1.5" onClick={() => revoke(c)}>Revoke</Btn>
-              {note[c.card_id] && <span role="status" className="text-[12.5px] text-danger">{note[c.card_id]}</span>}
-            </div>
-          )}
-        </li>
+        </div>
       ))}
-      {!s.cards.length && <li className="p-5 text-[13px] text-muted">No card yet. A case a person records the true cause of becomes a candidate here.</li>}
-    </ul>
+
+      <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-[26%] text-center">
+        <h2 className="text-balance text-[44px] font-semibold leading-[1.05] tracking-[-0.03em] text-white">One site learns.<br />Every site knows.</h2>
+        <p className="mt-4 max-w-[46ch] text-pretty text-[15px] leading-relaxed text-[#c9d6e6]">A verified lesson travels sealed to the sites you choose. The readings it came from never leave home.</p>
+        <p className="num mt-5 text-[13px] text-[#8fd9e6]">
+          {flying.length} card{flying.length === 1 ? "" : "s"} in circulation · used {flying.reduce((t, c) => t + c.retrieved_count, 0)} times · each could fit at least {s.k} houses
+        </p>
+        <a href="#review" className="pointer-events-auto mt-5 text-[15px] font-semibold text-[#6fd6e6] underline-offset-4 hover:underline">Review and publish cards ›</a>
+      </div>
+    </div>
   );
 }
 
-function Candidates({ canDecide }: { canDecide: boolean }) {
-  const qc = useQueryClient();
-  const q = useGet<{ candidates: Candidate[] }>("/v1/security/candidates?status=pending", { refetchMs: 15000 });
-  const [msg, setMsg] = useState<Record<string, { ok: boolean; t: string }>>({});
-  async function act(c: Candidate, what: "approve" | "decline") {
-    try {
-      await post(`/v1/security/candidates/${encodeURIComponent(c.candidate_id)}/${what}`, what === "decline" ? { reason: "declined by the operator" } : {});
-      setMsg({ ...msg, [c.candidate_id]: { ok: true, t: what === "approve" ? "Approved: k-anonymity checked, then signed and sealed." : "Declined." } });
-      qc.invalidateQueries({ predicate: (x) => String(x.queryKey[0]).startsWith("/v1/security") });
-    } catch (e) { setMsg({ ...msg, [c.candidate_id]: { ok: false, t: e instanceof ApiError ? why(e) : String(e) } }); }
-  }
+// ---------------------------------------------------------------- a card's face: what it teaches, how it is protected
+function Face({ c, site, dark, onFocus }: { c: LifeCard; site: string; dark?: boolean; onFocus?: (id: string | null) => void }) {
+  const sub = dark ? "text-[#b9c8dc]" : "text-muted";
+  return (
+    <article tabIndex={onFocus ? 0 : undefined} onMouseEnter={() => onFocus?.(c.card_id)} onMouseLeave={() => onFocus?.(null)} onFocus={() => onFocus?.(c.card_id)} onBlur={() => onFocus?.(null)}
+      className={cx("rounded-xl border p-4 transition-colors", dark ? "w-[290px] shrink-0 border-[#6fd6e6]/25 bg-[#0e2a4d] text-white hover:border-[#6fd6e6]/80 focus-visible:border-[#6fd6e6]" : "border-line bg-white")}>
+      <p className="text-[15px] font-semibold leading-snug tracking-tight">{cap(causeName(c.verified_cause ?? "unknown cause"))}</p>
+      <p className={cx("mt-0.5 text-[12.5px]", sub)}>on {c.equipment_class ?? "equipment"}</p>
+      <p className={cx("mt-3 text-[12.5px] leading-relaxed", sub)}>
+        {c.supported_checks.length ? <>Confirmed by {c.supported_checks.map(checkName).join(", ")}</> : "No check separated it from a rival"}
+      </p>
+      <dl className={cx("num mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[12px]", sub)}>
+        {c.k != null && <><dt>Anonymity</dt><dd className={dark ? "text-white" : "text-ink"}>fits {c.k}+ houses</dd></>}
+        <dt>Valid until</dt><dd className={dark ? "text-white" : "text-ink"}>{day(c.valid_until)}</dd>
+        <dt>Content hash</dt><dd className={dark ? "text-[#8fd9e6]" : "text-brand"} title={c.content_hash ?? undefined}>{shortHash(c.content_hash)}</dd>
+        {c.card_id && <><dt>Sent to</dt><dd className={dark ? "text-white" : "text-ink"}>{c.recipients.filter((r) => r !== site).map(siteName).join(", ") || "this site only"}</dd></>}
+        {c.card_id && <><dt>Used</dt><dd className={dark ? "text-white" : "text-ink"}>{c.retrieved_count} time{c.retrieved_count === 1 ? "" : "s"} by an investigation</dd></>}
+      </dl>
+    </article>
+  );
+}
+
+// ---------------------------------------------------------------- review, then publish: two decisions by a person
+function Column({ title, note, count, children }: { title: string; note: string; count: number; children: React.ReactNode }) {
   return (
     <Card>
-      <CardHead title="Candidates waiting for approval" note="Nothing is shared until a person approves" />
-      <Async q={q} what="the candidates">{(d) => (
-        <ul>
-          {d.candidates.map((c) => (
-            <li key={c.candidate_id} className="border-b border-line px-5 py-4 last:border-0">
-              <p className="text-[14px]"><b>{cap(causeName(c.verified_cause ?? "unknown cause"))}</b> on {c.equipment_class ?? "equipment"}</p>
-              <p className="mt-0.5 text-[12.5px] text-muted">scope {c.scope ?? "equipment class"} · {c.origin === "simulated_inspection" ? "from a simulated inspection" : c.origin === "check_confirmed" ? "confirmed by a check, closed by the agent" : c.origin ?? ""}</p>
-              <div className="mt-3 flex items-center gap-2">
-                {canDecide ? <><Btn variant="primary" onClick={() => act(c, "approve")}>Approve and share</Btn><Btn onClick={() => act(c, "decline")}>Decline</Btn></> : <span className="text-[12.5px] text-muted">Only the STEG operator or the customer approves.</span>}
-                {msg[c.candidate_id] && <span role="status" className={cx("text-[12.5px]", msg[c.candidate_id].ok ? "text-ok" : "text-danger")}>{msg[c.candidate_id].t}</span>}
-              </div>
-            </li>
-          ))}
-          {!d.candidates.length && <li className="p-5 text-[13px] text-muted">Nothing waits for approval.</li>}
-        </ul>
-      )}</Async>
+      <CardHead title={<>{title} <span className="num ml-1 text-muted">{count}</span></>} note={note} />
+      <div className="space-y-3 p-4">{children}</div>
     </Card>
+  );
+}
+
+function Workbench({ s, canDecide }: { s: Summary; canDecide: boolean }) {
+  const qc = useQueryClient();
+  const peers = s.peers.filter((p) => !p.this_site).map((p) => p.site);
+  const [to, setTo] = useState<Record<string, string[]>>({});
+  const [reason, setReason] = useState<Record<string, string>>({});
+  const [msg, setMsg] = useState<Record<string, { ok: boolean; t: string }>>({});
+  const [busy, setBusy] = useState<string | null>(null);
+  const waiting = s.cards.filter((c) => c.candidate_status === "pending");
+  const approved = s.cards.filter((c) => c.candidate_status === "approved" && !c.card_id);
+  const published = s.cards.filter((c) => c.card_id);
+  const closed = s.cards.filter((c) => c.candidate_status === "refused" || c.candidate_status === "declined");
+
+  async function act(c: LifeCard, path: string, body: object, done: string) {
+    setBusy(c.candidate_id);
+    try {
+      await post(path, body);
+      setMsg((m) => ({ ...m, [c.candidate_id]: { ok: true, t: done } }));
+      await qc.invalidateQueries({ predicate: (x) => String(x.queryKey[0]).startsWith("/v1/security") });
+    } catch (e) { setMsg((m) => ({ ...m, [c.candidate_id]: { ok: false, t: why(e) } })); }
+    finally { setBusy(null); }
+  }
+  const note = (c: LifeCard) => msg[c.candidate_id] && <p role="status" className={cx("text-[12.5px]", msg[c.candidate_id].ok ? "text-ok" : "text-danger")}>{msg[c.candidate_id].t}</p>;
+  const id = (c: LifeCard) => encodeURIComponent(c.candidate_id);
+  const nobody = <p className="text-[12.5px] text-muted">Only the STEG operator or the customer decides.</p>;
+
+  return (
+    <section id="review" className="scroll-mt-6">
+      <div className="mb-3 flex items-baseline justify-between">
+        <h2 className="text-[18px] font-semibold tracking-tight">Review, then publish</h2>
+        <p className="text-[13px] text-muted">Approving shares nothing. A card leaves this site only when you publish it.</p>
+      </div>
+      <div className="grid grid-cols-3 items-start gap-5">
+        <Column title="Waiting for review" note="is the lesson right?" count={waiting.length}>
+          {waiting.map((c) => (
+            <div key={c.candidate_id} className="space-y-3">
+              <Face c={c} site={s.site} />
+              {canDecide ? <div className="flex gap-2">
+                <Btn variant="primary" disabled={busy === c.candidate_id} onClick={() => act(c, `/v1/security/candidates/${id(c)}/approve`, {}, "Approved. It waits for you to publish it.")}>Approve</Btn>
+                <Btn disabled={busy === c.candidate_id} onClick={() => act(c, `/v1/security/candidates/${id(c)}/decline`, { reason: "declined by the operator" }, "Declined.")}>Decline</Btn>
+              </div> : nobody}
+              {note(c)}
+            </div>
+          ))}
+          {!waiting.length && <p className="text-[13px] text-muted">Nothing to review. Recording the true cause of a case makes a candidate here.</p>}
+        </Column>
+
+        <Column title="Approved, not shared" note="choose who receives it" count={approved.length}>
+          {approved.map((c) => {
+            const chosen = to[c.candidate_id] ?? peers;
+            return (
+              <div key={c.candidate_id} className="space-y-3">
+                <Face c={c} site={s.site} />
+                <fieldset className="rounded-lg border border-line px-3 py-2">
+                  <legend className="px-1 text-[12px] font-medium text-muted">Send to</legend>
+                  {peers.map((p) => (
+                    <label key={p} className="flex items-center gap-2 py-0.5 text-[13px]">
+                      <input type="checkbox" className="h-4 w-4 accent-brand" checked={chosen.includes(p)} disabled={!canDecide}
+                        onChange={(e) => setTo({ ...to, [c.candidate_id]: e.target.checked ? [...chosen, p] : chosen.filter((x) => x !== p) })} />{siteName(p)}
+                    </label>
+                  ))}
+                </fieldset>
+                {canDecide ? <Btn variant="primary" disabled={busy === c.candidate_id || !chosen.length}
+                  onClick={() => act(c, `/v1/security/candidates/${id(c)}/publish`, { recipients: chosen }, "Published: checked for anonymity, signed, sealed and recorded on the ledger.")}>
+                  {busy === c.candidate_id ? "Sealing…" : `Publish to ${chosen.length} site${chosen.length === 1 ? "" : "s"}`}</Btn> : nobody}
+                {note(c)}
+              </div>
+            );
+          })}
+          {!approved.length && <p className="text-[13px] text-muted">No approved card waits. Approve a lesson on the left first.</p>}
+        </Column>
+
+        <Column title="Published" note="sealed and in circulation" count={published.length}>
+          {published.map((c) => (
+            <div key={c.candidate_id} className="space-y-2">
+              <Face c={c} site={s.site} />
+              <p className="flex flex-wrap gap-1.5">
+                {c.revoked ? <Chip tone="danger">withdrawn</Chip> : c.stage === "quarantined" ? <Chip tone="danger">quarantined: changed after sealing</Chip> : <Chip tone="ok">signed and sealed</Chip>}
+                {c.denied_count > 0 && <Chip tone="warn">{c.denied_count} read refused</Chip>}
+                {c.tamper_count > 0 && <Chip tone="danger">{c.tamper_count} tamper alert{c.tamper_count === 1 ? "" : "s"}</Chip>}
+              </p>
+              {c.revoked && <p className="text-[12.5px] text-danger">Withdrawn{c.revoked_reason ? `: ${c.revoked_reason}` : ""}. No site can retrieve it any more.</p>}
+              {canDecide && live(c) && (
+                <div className="flex items-center gap-2">
+                  <label className="sr-only" htmlFor={`rv-${c.card_id}`}>Why withdraw it</label>
+                  <input id={`rv-${c.card_id}`} value={reason[c.candidate_id] ?? ""} onChange={(e) => setReason({ ...reason, [c.candidate_id]: e.target.value })} placeholder="Why withdraw it"
+                    className="min-w-0 flex-1 rounded-lg border border-line px-3 py-1.5 text-[12.5px] outline-none placeholder:text-slate-500 focus:border-brand" />
+                  <Btn variant="danger" className="py-1.5" disabled={busy === c.candidate_id || !(reason[c.candidate_id] ?? "").trim()}
+                    onClick={() => act(c, `/v1/security/cards/${encodeURIComponent(c.card_id!)}/revoke`, { reason: reason[c.candidate_id] }, "Withdrawn. Retrieval stopped at once.")}>Withdraw</Btn>
+                </div>
+              )}
+              {note(c)}
+            </div>
+          ))}
+          {!published.length && <p className="text-[13px] text-muted">Nothing published yet.</p>}
+        </Column>
+      </div>
+      {closed.length > 0 && (
+        <details className="mt-4 text-[13px]">
+          <summary className="cursor-pointer text-muted">{closed.length} candidate{closed.length === 1 ? "" : "s"} not shared</summary>
+          <ul className="mt-2 space-y-1">{closed.map((c) => <li key={c.candidate_id}><b>{cap(causeName(c.verified_cause ?? "unknown cause"))}</b> <span className="text-muted">{c.candidate_status}: {c.refusal || "no reason given"}</span></li>)}</ul>
+        </details>
+      )}
+    </section>
   );
 }
 
 export default function NoospherePage() {
   const me = useMe();
-  const sum = useGet<Summary>("/v1/security/noosphere/summary", { refetchMs: 10000 });
+  const reduced = useReducedMotion();
+  const sum = useGet<Summary>("/v1/security/noosphere/summary", { refetchMs: 8000 });
   const design = useGet<Design>("/v1/platform/noosphere", { refetchMs: 60000 });
-  const canDecide = me?.role === "operator" || me?.role === "client" || me?.role === "ops" || me?.role === "admin";
-  const counts = sum.data?.counts;
-  const stages = useMemo(() => [["Pending", counts?.pending], ["Sealed", counts?.sealed], ["Retrieved", counts?.retrieved], ["Revoked", counts?.revoked], ["Quarantined", counts?.quarantined]] as [string, number | undefined][], [counts]);
+  const [focus, setFocus] = useState<string | null>(null);
+  const canDecide = ["operator", "client", "ops", "admin"].includes(me?.role ?? "");
+  const circulating = useMemo(() => (sum.data?.cards ?? []).filter(live), [sum.data]);
+
   return (
     <>
-      <PageTitle title="Noosphere" sub="Sites learn from each other without sharing anyone's readings. A card carries a pattern, never a house; it is shared only after a person approves it, signed and sealed for its recipients." />
-      <Card className="mb-5">
-        <CardHead title="The network of sites" note={sum.data ? `${sum.data.alerts_open} open security alert${sum.data.alerts_open === 1 ? "" : "s"}` : ""} />
-        <div className="px-4 py-3">
-          {sum.isError ? <div className="p-2"><Unavailable what="the vault" reason={why(sum.error)} /></div> : <Network s={sum.data} design={design.data} />}
-        </div>
-        {sum.data && <p className="flex flex-wrap gap-x-6 gap-y-1 border-t border-line px-5 py-3 text-[12.5px] text-muted">{stages.map(([k, v]) => <span key={k}><Dot tone={k === "Revoked" || k === "Quarantined" ? "danger" : "ok"} /> {k} <b className="num text-ink">{v ?? 0}</b></span>)}</p>}
-      </Card>
+      <PageTitle title="Noosphere" sub="Sites learn from each other without sharing anyone's readings." />
+      <section aria-label="The network of sites" className="mb-6 overflow-hidden rounded-2xl bg-[radial-gradient(120%_90%_at_50%_45%,#0f2d55_0%,#081a33_60%,#06142a_100%)] shadow-pop">
+        {sum.isError ? <div className="p-6"><Unavailable what="the vault" reason={why(sum.error)} /></div>
+          : sum.data ? <Network s={sum.data} focus={focus} reduced={reduced} /> : <div style={{ aspectRatio: `${W} / ${H}` }} />}
+        {circulating.length > 0 && (
+          <div className="border-t border-white/10 px-6 pb-6 pt-5">
+            <div className="mb-3 flex items-baseline justify-between">
+              <h2 className="text-[15px] font-semibold text-white">Cards in circulation</h2>
+              <p className="text-[12.5px] text-[#b9c8dc]">Point at a card to see where it travels</p>
+            </div>
+            <div className="flex gap-4 overflow-x-auto pb-1">{circulating.map((c) => <Face key={c.candidate_id} c={c} site={sum.data!.site} dark onFocus={setFocus} />)}</div>
+          </div>
+        )}
+      </section>
 
-      <div className="grid grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] items-start gap-5">
-        <Card>
-          <CardHead title="Card lifecycle" note="candidate, approved, sealed, retrieved, revoked" />
-          <Async q={sum} what="the card lifecycle">{(s) => <Lifecycle s={s} canRevoke />}</Async>
-        </Card>
-        <Candidates canDecide={!!canDecide} />
-      </div>
+      <Async q={sum} what="the cards">{(s) => <Workbench s={s} canDecide={canDecide} />}</Async>
 
-      <div className="mt-5 grid grid-cols-2 gap-5">
+      <div className="mt-6 grid grid-cols-2 gap-5">
         <Card>
-          <CardHead title="What travels between sites" note="the pattern only" />
+          <CardHead title="What travels between sites" note="the lesson only" />
           <Async q={design} what="what is shared">{(d) => (
             <dl className="divide-y divide-line px-5">
-              {d.shared.map((x) => <div key={x.kind} className="py-3"><dt className="flex items-center gap-2 text-[14px] font-semibold"><span aria-hidden className="text-ok">✓</span>{KIND_TITLE[x.kind] ?? x.kind}</dt><dd className="mt-1 text-[13px] text-muted">{x.what}<span className="mt-1 block">For example: {x.example}.</span></dd></div>)}
+              {d.shared.map((x) => <div key={x.kind} className="py-3"><dt className="text-[14px] font-semibold">{KIND_TITLE[x.kind] ?? x.kind}</dt><dd className="mt-1 text-[13px] text-muted">{x.what}<span className="mt-1 block">For example: {x.example}.</span></dd></div>)}
             </dl>
           )}</Async>
         </Card>
@@ -197,7 +292,7 @@ export default function NoospherePage() {
           <CardHead title="What never leaves a site, and why" note="household data stays home" />
           <Async q={design} what="what stays local">{(d) => (
             <dl className="divide-y divide-line px-5">
-              {d.local.map((x) => <div key={x.what} className="py-3"><dt className="flex items-center gap-2 text-[14px] font-semibold"><span aria-hidden className="text-danger">⊘</span>{x.what}</dt><dd className="mt-1 text-[13px] text-muted">{x.why}</dd></div>)}
+              {d.local.map((x) => <div key={x.what} className="py-3"><dt className="text-[14px] font-semibold">{x.what}</dt><dd className="mt-1 text-[13px] text-muted">{x.why}</dd></div>)}
             </dl>
           )}</Async>
         </Card>
