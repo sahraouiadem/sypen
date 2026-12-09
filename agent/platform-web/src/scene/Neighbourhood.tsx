@@ -160,7 +160,7 @@ export default function Neighbourhood({ layout, status, power, hovered, selected
             onFocus={() => onHover(h.house)} onBlur={() => onHover(null)}
             aria-label={`${h.house.replace("_", " ")}: open details`}
             className="pointer-events-auto relative flex items-center gap-1.5 whitespace-nowrap rounded-md border border-line bg-white px-2 py-1 text-[11.5px] font-semibold text-ink shadow-card hover:border-brand">
-            <span aria-hidden className={`h-2 w-2 rounded-full ${status[h.house] === "red" ? "bg-danger" : status[h.house] === "amber" ? "bg-warn-bar" : "bg-ok"}`} />
+            <span aria-hidden className={`h-2 w-2 rounded-full ${status[h.house] === "red" ? "bg-danger" : status[h.house] === "amber" ? "bg-warn-bar" : "bg-slate-400"}`} />
             {houseShort(h.house)}
             {hovered === h.house && <span role="tooltip" className="absolute left-1/2 top-full z-10 mt-2 w-56 -translate-x-1/2 rounded-lg border border-line bg-white p-3 text-left text-[12px] font-normal shadow-pop">{tip(h.house)}</span>}
           </button>

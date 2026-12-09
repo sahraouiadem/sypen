@@ -96,7 +96,8 @@ export default function LiveScene({ feeder, feederError, power, info, level, onL
   useEffect(() => { powerRef.current = power; }, [power]);
   const live = region.name === FEEDER_GOV.name;
   // another region has no data: its neighbourhood is FDR-1's drawing, every house grey, never FDR-1's statuses or power
-  const status = useMemo(() => (live ? Object.fromEntries(Object.entries(info).map(([h, i]) => [h, i.status]))
+  // only an emergency is coloured on the map; a house being checked keeps the normal look (its tooltip still says so)
+  const status = useMemo(() => (live ? Object.fromEntries(Object.entries(info).filter(([, i]) => i.status === "red").map(([h]) => [h, "red"]))
     : Object.fromEntries((layout?.houses ?? []).map((h) => [h.house, "off"]))) as Record<string, Status>, [info, live, layout]);
   const noPower = useRef<Record<string, number>>({});
   const near = level === "neighbourhood" || level === "house";
@@ -193,9 +194,8 @@ export default function LiveScene({ feeder, feederError, power, info, level, onL
       )}
       <ul className="absolute bottom-3 left-3 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg bg-white/95 px-3 py-1.5 text-[12px] text-muted shadow-card" aria-label="Legend">
         {!live && <li className="flex items-center gap-1.5"><span aria-hidden className="inline-block h-2 w-2 rounded-full bg-slate-300" />No live data</li>}
-        <li className="flex items-center gap-1.5"><Dot tone="ok" />Normal</li>
-        <li className="flex items-center gap-1.5"><Dot tone="warn" />Data problem / being checked</li>
-        <li className="flex items-center gap-1.5"><Dot tone="danger" />Real grid event</li>
+        <li className="flex items-center gap-1.5"><span aria-hidden className="inline-block h-2 w-2 rounded-full bg-slate-400" />No emergency</li>
+        <li className="flex items-center gap-1.5"><Dot tone="danger" />Emergency</li>
         <li className="flex items-center gap-1.5"><span aria-hidden className="inline-block h-2 w-2 rounded-full" style={{ background: C.flowIn }} />Power flowing now</li>
       </ul>
     </div>

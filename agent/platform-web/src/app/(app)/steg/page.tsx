@@ -57,7 +57,7 @@ export default function LivePage() {
   const info = useMemo(() => {
     const latest: Record<string, Incident> = {};
     for (const r of open) {
-      for (const n of r.nodes?.length ? r.nodes : r.node ? [r.node] : []) {
+      for (const n of r.node ? [r.node] : r.nodes ?? []) {       // the case's own house, not every house that alarmed with it
         if (!latest[n] || (r.start ?? r.updated_at) > (latest[n].start ?? latest[n].updated_at)) latest[n] = r;
       }
     }

@@ -4,4 +4,4 @@ export const C = {
   line: "#1d5fd1", pole: "#59677c", ok: "#2f9e6b", warn: "#f79009", danger: "#d92d20", flowIn: "#f5a524", flowOut: "#16a34a", trafo: "#123560",
 };
 export type Status = "ok" | "amber" | "red" | "off";       // off: a region with no live data
-export const STATUS_COLOR: Record<Status, string> = { ok: "#cfe9dc", amber: "#fbd08a", red: "#f6a39b", off: "#dde2ea" };
+export const STATUS_COLOR: Record<Status, string> = { ok: "#e3e8ef", amber: "#fbd08a", red: "#f6a39b", off: "#dde2ea" };
