@@ -63,14 +63,14 @@ def _recommend(live: list[c.Hypothesis], missing) -> str | None:
 def _weighed(label: str, belief: dict | None, answers: int, disagrees: bool, policy: dict,
              prior: dict | None = None) -> dict | None:
     """The case may close on the weighed evidence (design 2026-11-28, 5.4 and 6.1): the leader is a tabled meter/data
-    fault, not a calibration kind nor falsified reporting, at or above close_min; the label says measurement; no
+    fault, not a calibration kind nor falsified reporting, at or above its cause's close_min; the label says measurement; no
     disagreement; at least min_supported_answers real answers; falsified reporting below its alert level."""
     from .belief import NO_FAULT, tabled
     b = policy.get("belief") or {}
     if not belief or disagrees or label != "measurement_problem":
         return None
-    close_min = float(b.get("close_min", 1.0))
     lead = max(belief, key=belief.get)
+    close_min = float((b.get("close_min_by_cause") or {}).get(lead, b.get("close_min", 1.0)))   # per cause, else the default
     p = float(belief[lead])
     if lead == NO_FAULT or p < close_min or close_min >= 1.0 or answers < int(b.get("min_supported_answers", 1)):
         return None

@@ -228,3 +228,23 @@ def test_random_investigation_outcomes_always_yield_a_valid_safe_proposal(s):
     grid_open = any(c.HYPOTHESIS_FAMILY[k] == "grid" for k in still_open)
     assert not (grid_open and {a.action for a in p.proposed_actions} & set(c.DATA_REPAIR_ACTIONS))
     assert len(p.checks_run) <= 3
+
+
+# ---- the weighing's threshold is per cause (plan less-human-approval, task 2) ----
+
+PER_CAUSE = {**POL, "belief": {**POL["belief"], "close_min": 1.0, "close_min_by_cause": {"delay_or_replay": 0.95},
+                               "validated_causes": ["delay_or_replay", "frozen_or_dropout"], "falsified_alert": 0.05,
+                               "min_supported_answers": 1}}
+
+
+def test_a_cause_with_its_own_threshold_closes_at_it():
+    from energymind_agent.case.proposal_builder import _weighed
+    got = _weighed("measurement_problem", {"delay_or_replay": 0.97, "no_fault": 0.03}, 1, False, PER_CAUSE,
+                   {"delay_or_replay": 0.2})
+    assert got == {"cause": "delay_or_replay", "p": 0.97, "close_min": 0.95}
+
+
+def test_a_cause_without_its_own_threshold_still_never_closes():
+    from energymind_agent.case.proposal_builder import _weighed
+    assert _weighed("measurement_problem", {"frozen_or_dropout": 0.999, "no_fault": 0.001}, 1, False, PER_CAUSE,
+                    {"frozen_or_dropout": 0.2}) is None

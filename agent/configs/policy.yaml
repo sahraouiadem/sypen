@@ -32,7 +32,9 @@ flag_only_bases: [physics_unscored, model_only]
 # 1.0, no cause closes on weighing alone; the weighed estimate is shown and the case goes to a person (a check that
 # CONFIRMS the model's suspect still closes it, model_confirmed).
 # falsified_alert: falsified reporting at or above this probability always goes to a person.
-belief: {close_min: 1.0, validated_causes: [], falsified_alert: 0.05,
+# close_min_by_cause: {cause: threshold} overrides close_min for that cause (1.0 or absent = never). Empty until the
+# per-cause study decides (belief_calibration calibrate_by_cause); a cause not listed keeps close_min.
+belief: {close_min: 1.0, close_min_by_cause: {}, validated_causes: [], falsified_alert: 0.05,
          min_supported_answers: 1, source: "results/agent/belief_calibration.json sha256:9cb82c150813450e"}
 actions:
   flag_sample:        {authority: auto,  mutates_asset: false, min_conf: 0.0,  expiry_min: 60}
