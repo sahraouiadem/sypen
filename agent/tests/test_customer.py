@@ -433,3 +433,11 @@ def test_results_carry_the_detector_before_and_after_the_merge(client, tmp_path,
     monkeypatch.setenv("EM_AGENT_RESULTS", str(tmp_path / "none.json"))
     d = client.get("/v1/platform/results", headers=OPR).json()
     assert d["detector"]["macro_f1"] == 0.7 and d["detector_merged"]["macro_f1"] == 0.8
+
+
+def test_a_case_under_the_shown_confidence_floor_is_not_listed(client):
+    assert load_platform_config()["live"]["hide_below"] == 0.15
+    low = verdict_body()
+    low["verdict"].update(label="measurement_problem", confidence=0.10, probs=[0.10, 0.10, 0.80])
+    client.post("/v1/verdicts", json=low, headers=DET)
+    assert client.get("/v1/platform/incidents", headers=OPR).json() == []     # a 45% case is listed: with_case tests

@@ -5,6 +5,8 @@ name: platform-1
 live:
   events_page: 300          # newest audit entries sent per poll of /v1/platform/events
   incidents: 200            # investigations listed, newest first
+  hide_below: 0.15          # a case whose detector confidence is under this is not listed (the stream opens none since
+                            # min_case_confidence; this hides the ones opened before). Its own page still opens by id.
   probe_timeout_s: 3        # how long the integrations page waits for each service
   scope_ttl_s: 60           # life of the read token the platform signs to draw the feeder from the node context
   stream_budget_s: 3        # the live stream sends the LLM budget this often

@@ -618,3 +618,33 @@ def test_events_mode_drops_short_alarms_and_posts_the_strongest_step():
     reports = d.events_mode(D0, D0 + 24 * STEP)
     assert [r["nodes"] for r in reports] == [["house_02"]]
     assert [b["verdict"]["confidence"] for b in fp.verdicts] == [0.97]
+
+
+# ---------------- an alarm whose confidence never reaches min_case_confidence is not shown
+LOW = {**TWO, "min_case_confidence": 0.15}
+
+
+def test_the_shipped_runtime_hides_alarms_under_15_percent():
+    assert load_yaml("detector_runtime.yaml")["stream"]["min_case_confidence"] == 0.15
+
+
+def test_an_alarm_that_stays_under_the_floor_opens_no_case_and_is_not_queued():
+    labels = {("house_01", k): "measurement_problem" for k in (1, 2, 3)}
+    d, fp = driver(labels, conf={("house_01", k): 0.1 for k in (1, 2, 3)}, settings=LOW)
+    seen = []
+    d.clock_mode(D0, D0 + 8 * STEP, on_progress=seen.append)
+    assert fp.verdicts == [] and all(not p["queue"] for p in seen if p["phase"] == "clock")
+
+
+def test_an_alarm_that_rises_over_the_floor_opens_its_case_on_that_step():
+    labels = {("house_01", k): "measurement_problem" for k in (1, 2, 3)}
+    d, fp = driver(labels, conf={("house_01", 1): 0.1, ("house_01", 2): 0.1, ("house_01", 3): 0.4}, settings=LOW)
+    d.clock_mode(D0, D0 + 8 * STEP)
+    assert [b["verdict"]["confidence"] for b in fp.verdicts] == [0.4]
+
+
+def test_events_mode_drops_alarms_under_the_floor():
+    labels = {**{("house_01", k): "measurement_problem" for k in (2, 3)},
+              **{("house_02", k): "physical_event" for k in (12, 13)}}
+    d, fp = driver(labels, conf={("house_01", 2): 0.05, ("house_01", 3): 0.12}, settings=LOW)
+    assert [r["nodes"] for r in d.events_mode(D0, D0 + 24 * STEP)] == [["house_02"]]

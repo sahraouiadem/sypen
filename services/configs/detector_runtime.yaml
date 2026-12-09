@@ -20,6 +20,9 @@ features:
   kind: raw_stream
 stream:
   chunk: 1D                     # measured 2026-11-25: one day for 13 houses with 28 days of history = 21.5 s
+  min_case_confidence: 0.15     # an alarm whose shown confidence never reaches 15% opens no case and is not shown
+                                # (a visitor's Try-it fault always is). Test blocks 3/9/16/22, with min_alarm_steps 2:
+                                # hides 53 of 532 cases, 51 of them false; faults caught stay 79/85; cases real 60% -> 67%.
   max_gap_steps: 1              # a node's windows separated by at most this many normal steps are one episode
   min_alarm_steps: 2            # a house's alarm opens a case only once it is flagged this many steps (2 = 30 min);
                                 # shorter alarms are dropped, a visitor's Try-it fault never. Chosen 2026-12-09 on the

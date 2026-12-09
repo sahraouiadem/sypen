@@ -48,9 +48,10 @@ def _t(s: str) -> datetime:
 
 
 def group_events(verdicts: list[dict], step: timedelta, max_gap_steps: int, margin: timedelta,
-                 min_steps: int = 1) -> list[Event]:
+                 min_steps: int = 1, min_confidence: float = 0.0) -> list[Event]:
     """Non-normal windows only. A node's windows separated by at most `max_gap_steps` normal steps form an episode;
-    an episode of fewer than `min_steps` flagged windows is dropped (stream.min_alarm_steps); episodes of any nodes
+    an episode of fewer than `min_steps` flagged windows, or whose confidence never reaches `min_confidence`, is
+    dropped (stream.min_alarm_steps, stream.min_case_confidence); episodes of any nodes
     whose spans come within `margin` of each other form one event (one feeder incident)."""
     alarms = sorted((v for v in verdicts if v["label"] != "normal"), key=lambda v: (v["node_id"], _t(v["start"])))
     episodes: list[list[dict]] = []
@@ -61,7 +62,7 @@ def group_events(verdicts: list[dict], step: timedelta, max_gap_steps: int, marg
             episodes[-1].append(v)
         else:
             episodes.append([v])
-    episodes = [e for e in episodes if len(e) >= min_steps]
+    episodes = [e for e in episodes if len(e) >= min_steps and _peak(e) >= min_confidence]
     episodes.sort(key=lambda e: _t(e[0]["start"]))
     events: list[Event] = []
     for ep in episodes:
@@ -95,6 +96,10 @@ class RunIdentity:
                              "runtime": {"minted_model_run_id": True, "producer_model_run_id": self.constant,
                                          "run": self.token}}
         return out
+
+
+def _peak(vs: list[dict]) -> float:
+    return max((float(v.get("confidence") or 0.0) for v in vs), default=0.0)
 
 
 def _strongest(vs: list[dict], keep: int) -> list[dict]:
@@ -214,7 +219,8 @@ class StreamDriver:
         when scoring is done ({"phase": "scored", "events": n}) and after each event ({"phase": "event", "report"})."""
         ident = self._identity("events", start, end, nodes)
         events = group_events(self.score_range(start, end, nodes), self.step, int(self.s["max_gap_steps"]),
-                              timedelta(minutes=float(self.s["event_margin_minutes"])), int(self.s.get("min_alarm_steps", 1)))
+                              timedelta(minutes=float(self.s["event_margin_minutes"])), int(self.s.get("min_alarm_steps", 1)),
+                              float(self.s.get("min_case_confidence", 0.0)))
         ident.model_version = self.model_version
         chosen = events[skip:None if limit is None else skip + limit]
         keep = int(self.s["windows_posted_per_node"])
@@ -293,7 +299,8 @@ class StreamDriver:
                 return False
             a, b = chunks.pop(0)
             queue.extend(group_events(self.score_range(a, b, nodes), self.step, gap, margin,
-                                      int(self.s.get("min_alarm_steps", 1))))
+                                      int(self.s.get("min_alarm_steps", 1)),
+                                      float(self.s.get("min_case_confidence", 0.0))))
             ident.model_version = ident.model_version or self.model_version
             publish()
             return True
@@ -360,15 +367,17 @@ class StreamDriver:
             return min(max(m, float(c["pace_floor_s"])), float(c["pace_ceiling_s"]))
 
         min_steps = int(self.s.get("min_alarm_steps", 1))
+        min_conf = float(self.s.get("min_case_confidence", 0.0))
 
         def ripe(e: Event) -> bool:
-            """A visitor's fault always opens its case; any other alarm once one house was flagged min_steps times."""
-            if e.injected or min_steps <= 1:
+            """A visitor's fault always opens its case; any other alarm once one house was flagged min_steps times
+            and the model was at least min_conf sure on one of its steps (below that it is not shown)."""
+            if e.injected:
                 return True
-            counts: dict[str, int] = {}
+            per: dict[str, list[dict]] = {}
             for v in e.verdicts:
-                counts[v["node_id"]] = counts.get(v["node_id"], 0) + 1
-            return max(counts.values(), default=0) >= min_steps
+                per.setdefault(v["node_id"], []).append(v)
+            return any(len(vs) >= min_steps and _peak(vs) >= min_conf for vs in per.values())
 
         def start_next(i: int) -> None:
             nonlocal current, k
@@ -512,7 +521,7 @@ class StreamDriver:
                                          "flagged": sorted({v["node_id"] for v in alarms}),
                                          "injected": sorted(injected), "scores": scores_of(verdicts),
                                          "scored_at": self.ports.now().isoformat()},
-                             "queue": [e.summary() for e in queue],
+                             "queue": [e.summary() for e in queue if ripe(e)],
                              "current": current["event"].summary() if current else None})
             # the rest of the tick: while a case runs, look at it every poll, so its time is measured to the poll
             # (not to the tick) and the next waiting alarm starts as soon as it settles
