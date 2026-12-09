@@ -12,9 +12,11 @@ Everything below is in this repository. Open the file; PDFs are rebuilt from the
 | LightGBM and XGBoost only, 11 anomaly types (5 pages) | [EnergyMind_model_benchmark_lightgbm_xgboost.pdf](ml/EnergyMind_model_benchmark_lightgbm_xgboost.pdf) | same scripts, `--models lightgbm,xgboost` |
 | Research paper (7 pages) | [main.pdf](../paper/main.pdf) | [main.tex](../paper/main.tex), numbers in [NUMBERS.md](../paper/NUMBERS.md) |
 
-## Training code of LightGBM and XGBoost
+## Code and data behind the ML results
 
-- [detector/single_house_models/](../detector/single_house_models/README.md): training scripts, saved models, results and how to reproduce
+- [detector/single_house_models/](../detector/single_house_models/README.md): the six single-house models (LightGBM and XGBoost saved, four others re-fitted), scripts, results, how to reproduce
+- [detector/improve_xgb/](../detector/improve_xgb/JURY_NOTES.md): the improved XGBoost that the platform runs, how each change was kept or dropped, final test and caveats
+- [detector/anomaly_injection/](../detector/anomaly_injection/README.md): how the anomalies were injected, the event catalogues, the v4 hard negatives and reference inputs
 
 ## Written reports (Markdown)
 
