@@ -255,6 +255,16 @@ def test_feeder_data_serves_an_upload_with_no_transformer_meter(config, folder, 
     assert fd.source.relations["readings"] == f"upload_{slug}.readings"
 
 
+def test_a_site_without_a_calendar_says_so(config, folder, monkeypatch):
+    slug, path = config
+    rep = check(folder)
+    monkeypatch.setattr(testbed_db, "PgReader", lambda *a, **k: MiniReader(rep.frames))
+    monkeypatch.setattr(testbed_db, "role_dsn", lambda role: "postgresql://unused")
+    fd = FeederData(copy.deepcopy(load_dataset_config(str(path))), folder, pd.DataFrame({"house_id": HOUSES, "has_pv": [0, 1, 0]}))
+    at = pd.Timestamp("2018-03-02 11:00", tz=TZ)
+    assert fd.calendar is None and fd.maintenance("h1", at, at + STEP) is None
+
+
 def test_no_scenarios_for_an_upload_replay_inspection_and_the_picker(config, monkeypatch):
     from fastapi.testclient import TestClient
     from energymind_services.replay.app import create_app

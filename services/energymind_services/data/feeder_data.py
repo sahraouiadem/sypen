@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+import functools
 import logging
 from datetime import datetime
 from pathlib import Path
@@ -13,7 +14,8 @@ import pandas as pd
 
 from .channels import ChannelRegistry, parse_entry
 from .meter import MeterModel
-from .sources import GroundTruthRefused, SourceError, open_source, read_timed_csv
+from .sources import GroundTruthRefused, SourceError, guard_path, open_source, read_timed_csv
+from ..settings import ROOT
 
 
 log = logging.getLogger(__name__)
@@ -159,6 +161,39 @@ class FeederData:
     @property
     def upstream_meter_id(self) -> str:
         return self.cfg["grid"]["upstream_meter_id"]
+
+    # ------------------------------------------------------------------ operational records (not measurements)
+    @functools.cached_property
+    def calendar(self) -> pd.DataFrame | None:
+        """The planned-maintenance calendar (ref, house_id, start, end, kind; `end` exclusive), None when the site
+        has none: the database's own table for the testbed, else the CSV `operations.maintenance_calendar` names."""
+        if hasattr(self.source, "maintenance_calendar"):
+            return self.source.maintenance_calendar()
+        rel = (self.cfg.get("operations") or {}).get("maintenance_calendar")
+        if not rel:
+            return None
+        path = Path(rel) if Path(rel).is_absolute() else ROOT / rel
+        if not path.exists():
+            log.warning("operations.maintenance_calendar %s is not built (services/scripts/build_maintenance_calendar.py)"
+                        ": no calendar", path)
+            return None
+        guard_path(path, self.cfg)
+        self.opened_files.append(path)
+        cal = pd.read_csv(path, parse_dates=["start", "end"])
+        for c in ("start", "end"):          # the file holds naive local time: the same tz-aware rows as the database
+            cal[c] = cal[c].dt.tz_localize(self.tz)
+        return cal
+
+    def maintenance(self, house: str, start: pd.Timestamp, end: pd.Timestamp) -> list[dict] | None:
+        """The calendar rows of `house` overlapping [start, end), compared in the grid's timezone; None: no calendar."""
+        cal = self.calendar
+        if cal is None:
+            return None
+        def local(s: pd.Series) -> pd.Series:
+            return s.dt.tz_localize(self.tz) if s.dt.tz is None else s.dt.tz_convert(self.tz)
+        a, b = pd.Timestamp(start).tz_convert(self.tz), pd.Timestamp(end).tz_convert(self.tz)
+        hit = cal[(cal["house_id"] == house) & (local(cal["start"]) < b) & (local(cal["end"]) > a)]
+        return hit.to_dict("records")
 
     # ------------------------------------------------------------------ tests and the benchmark
     def with_edit(self, node: str, channel: str, at: datetime, factor: float) -> "FeederData":

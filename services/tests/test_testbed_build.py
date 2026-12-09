@@ -376,3 +376,48 @@ def test_meter_channels_are_injects_own(monkeypatch):
     assert "METER_CH = (" in common and '[f"U_{k}" for k in PH] + [f"I_{k}" for k in PH]' in common
     assert 'src[t] = src[s - 96 + (i % 96)]' in src            # the replay semantic this module mirrors
     assert len(tb.METER_CHANNELS) == 22 and tb.METER_CHANNELS[-4:] == ("P_TOT", "Q_TOT", "S_TOT", "PF_TOT")
+
+
+# ------------------------------------------------------------------------- the planned-maintenance calendar
+def _calendar_builder():
+    import importlib.util
+    path = SERVICES / "scripts" / "build_maintenance_calendar.py"
+    spec = importlib.util.spec_from_file_location("build_maintenance_calendar", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod, path
+
+
+def test_the_calendar_holds_only_planned_comms_maintenance(tmp_path):
+    mod, _ = _calendar_builder()
+    hn = tmp_path / "hard_negatives.csv"
+    pd.DataFrame({"event_id": [600, 601], "label": ["hn_comms_maintenance", "hn_cloud_passage"],
+                  "houses": ["house_02;house_05", "house_03"],
+                  "start": ["2018-02-13 10:00:00", "2018-02-14 12:00:00"],
+                  "end": ["2018-02-13 12:00:00", "2018-02-14 13:00:00"]}).to_csv(hn, index=False)
+    cal = mod.build(hn)
+    assert list(cal.columns) == ["ref", "house_id", "start", "end", "kind"]
+    assert len(cal) == 2 and (cal["kind"] == "comms").all()
+    assert sorted(cal["house_id"]) == ["house_02", "house_05"] and cal["ref"].nunique() == 1
+
+
+def test_the_calendar_never_reads_fault_labels():
+    _, path = _calendar_builder()
+    text = path.read_text(encoding="utf-8")
+    assert "anomaly_events" not in text and "testbed_truth" not in text
+
+
+def test_overlap_is_computed_in_the_grid_time_zone():
+    from types import SimpleNamespace
+    from energymind_services.data.feeder_data import FeederData
+    cal = pd.DataFrame({"ref": ["WO-1"], "house_id": ["house_02"], "start": [pd.Timestamp("2018-02-13 10:00")],
+                        "end": [pd.Timestamp("2018-02-13 12:00")], "kind": ["comms"]})
+    site = SimpleNamespace(calendar=cal, tz=TZ)
+    at = pd.Timestamp("2018-02-13 11:00", tz=TZ)
+    hit = FeederData.maintenance(site, "house_02", at, at + STEP)
+    assert len(hit) == 1 and hit[0]["ref"] == "WO-1" and hit[0]["kind"] == "comms"
+    assert FeederData.maintenance(site, "house_05", at, at + STEP) == []
+    later = pd.Timestamp("2018-02-13 12:15", tz=TZ)
+    assert FeederData.maintenance(site, "house_02", later, later + STEP) == []
+    utc = at.tz_convert("UTC")                     # the same instant asked in UTC: still inside the window
+    assert len(FeederData.maintenance(site, "house_02", utc, utc + STEP)) == 1

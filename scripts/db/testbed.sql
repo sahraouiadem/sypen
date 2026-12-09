@@ -123,6 +123,17 @@ CREATE TABLE IF NOT EXISTS testbed.manifest (
     content_hash text NOT NULL
 );
 
+-- the planned-maintenance calendar: gateway work the utility schedules, an OPERATIONAL record (not a label), so it
+-- lives here, readable by em_app. Built by services/scripts/build_maintenance_calendar.py; end_ts exclusive.
+CREATE TABLE IF NOT EXISTS testbed.maintenance_calendar (
+    ref text NOT NULL,
+    house_id text NOT NULL,
+    start_ts timestamptz NOT NULL,
+    end_ts timestamptz NOT NULL,
+    kind text NOT NULL,
+    PRIMARY KEY (ref, house_id)
+);
+
 -- the answer key
 CREATE TABLE IF NOT EXISTS testbed_truth.events (
     event_id integer NOT NULL,

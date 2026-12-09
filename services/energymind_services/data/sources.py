@@ -266,6 +266,18 @@ class PostgresSource:
     def span(self) -> tuple[pd.Timestamp, pd.Timestamp]:
         return self._index[0], self._index[-1]
 
+    def maintenance_calendar(self) -> pd.DataFrame | None:
+        """The testbed's planned-maintenance calendar (an operational record in schema `testbed`), in the grid's
+        timezone; None for any other schema (an upload has no calendar)."""
+        from .testbed_db import serves_testbed
+        if not serves_testbed(self.cfg):
+            return None
+        df = self.reader.table(guard_relation("testbed.maintenance_calendar", self.cfg))
+        df = df.rename(columns={"start_ts": "start", "end_ts": "end"})[["ref", "house_id", "start", "end", "kind"]]
+        for c in ("start", "end"):
+            df[c] = pd.to_datetime(df[c], utc=True).dt.tz_convert(self.tz)
+        return df
+
 
 _FORMATS = {"csv_per_node": CsvPerNodeSource, "wide_table": WideTableSource, "postgres": PostgresSource}
 

@@ -21,6 +21,9 @@ channels:
     meter2:       {column: check_meter_energy_kwh, channel: meter2, phase: total, unit: W, scale: 4000}
     irradiance:   {column: irradiance_w_m2, channel: irradiance, phase: total, unit: "1", kind: instantaneous}
     module_temp:  {column: module_temp_c, channel: module_temp, phase: total, unit: "1", kind: instantaneous}
+# the planned-maintenance calendar (an operational record, not a label): services/scripts/build_maintenance_calendar.py
+operations:
+  maintenance_calendar: data/work/operations/maintenance_calendar.csv
 calibration:
   dir: data/work/calibration-v4
   trim_mad_k: null

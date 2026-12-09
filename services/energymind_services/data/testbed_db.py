@@ -109,6 +109,11 @@ class PgReader:
         lo, hi = r["lo"].iloc[0], r["hi"].iloc[0]
         return None if pd.isna(lo) else (pd.Timestamp(lo), pd.Timestamp(hi))
 
+    def table(self, relation: str) -> pd.DataFrame:
+        """A whole small relation (the maintenance calendar), validated by the source."""
+        from psycopg import sql
+        return self._query(sql.SQL("SELECT * FROM {}").format(_ident(relation)))
+
     def off_grid(self, origin: pd.Timestamp, step_seconds: int) -> int:
         from psycopg import sql
         q = sql.SQL("SELECT count(*) AS n FROM {} WHERE (extract(epoch FROM ts - %s::timestamptz))::bigint %% %s <> 0"

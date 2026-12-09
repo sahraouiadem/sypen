@@ -2,13 +2,15 @@
 
     python scripts/db/load_testbed.py [--data services/data/testbed] [--env-file .env] [--force]
     python scripts/db/load_testbed.py --ensure-passwords          # only generate the two role passwords into .env
+    python scripts/db/load_testbed.py --calendar-only             # only (re)load the maintenance calendar
 
 What it does, in order:
   1. applies scripts/db/testbed.sql (schemas, tables, the roles em_app and em_inspector with their passwords from
      EM_APP_DB_PASSWORD / EM_INSPECTOR_DB_PASSWORD, and the privileges that keep testbed_truth from em_app);
   2. compares the folder's manifest hash with the one in the database: equal = nothing to do; different (or --force) =
      the dataset is REPLACED, in one transaction (a reader sees the old testbed or the new one, never half);
-  3. bulk-loads readings, boundary, houses, the truth and the manifest with COPY.
+  3. bulk-loads readings, boundary, houses, the truth and the manifest with COPY;
+  4. replaces testbed.maintenance_calendar with the calendar rows inside the testbed's segments (the readings untouched).
 
 Connects as the database owner (POSTGRES_DSN in .env or the environment). Prints counts, never a credential.
 Folder produced by detector/training/scripts/16_build_testbed.py.
@@ -29,6 +31,7 @@ REPO = HERE.parents[1]
 sys.path.insert(0, str(REPO / "services"))
 
 PW_VARS = ("EM_APP_DB_PASSWORD", "EM_INSPECTOR_DB_PASSWORD")
+CALENDAR = REPO / "services" / "data" / "work" / "operations" / "maintenance_calendar.csv"
 TABLES = ("testbed.readings", "testbed.boundary", "testbed.houses", "testbed.manifest",
           "testbed_truth.events", "testbed_truth.scenarios")
 
@@ -149,6 +152,25 @@ def load(conn, folder: Path, *, force: bool) -> dict:
     return {"status": "replaced" if replaced else "loaded", "hash": man["content_hash"]}
 
 
+def load_calendar(conn, csv: Path, folder: Path) -> int:
+    """Replace testbed.maintenance_calendar with the rows of `csv` (services/scripts/build_maintenance_calendar.py)
+    that overlap one of the testbed's segments (manifest.json): the readings are not touched. Returns the row count."""
+    import pandas as pd
+    from energymind_services.settings import CONFIGS, load_dataset_config
+    tz = load_dataset_config(str(CONFIGS / "dataset_testbed.yaml"))["grid"]["timezone"]
+    segs = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))["segments"]
+    cal = pd.read_csv(csv, parse_dates=["start", "end"])
+    cal["start_ts"], cal["end_ts"] = cal["start"].dt.tz_localize(tz), cal["end"].dt.tz_localize(tz)
+    inside = pd.Series(False, index=cal.index)
+    for s in segs:            # `to` is the segment's last step, inclusive
+        inside |= (cal["start_ts"] <= pd.Timestamp(s["to"])) & (cal["end_ts"] > pd.Timestamp(s["from"]))
+    cal = cal[inside]
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute("DELETE FROM testbed.maintenance_calendar")
+        _copy_frame(cur, "testbed.maintenance_calendar", cal, ["ref", "house_id", "start_ts", "end_ts", "kind"])
+    return len(cal)
+
+
 def counts(conn) -> dict[str, int]:
     out = {}
     with conn.cursor() as cur:
@@ -164,6 +186,8 @@ def main() -> int:
     ap.add_argument("--env-file", default=None)
     ap.add_argument("--force", action="store_true", help="replace the dataset even when the hash is unchanged")
     ap.add_argument("--ensure-passwords", action="store_true")
+    ap.add_argument("--calendar", type=Path, default=CALENDAR)
+    ap.add_argument("--calendar-only", action="store_true", help="load only the maintenance calendar")
     a = ap.parse_args()
     env_path = find_env_file(a.env_file)
     if a.ensure_passwords:
@@ -183,10 +207,17 @@ def main() -> int:
     import psycopg
     with psycopg.connect(env["POSTGRES_DSN"], autocommit=True, connect_timeout=15) as conn:
         apply_schema(conn, env)
-        res = load(conn, data, force=a.force)
-        print(f"testbed {res['status']} (hash {res['hash'][:16]})")
-        for t, n in counts(conn).items():
-            print(f"  {t:28s} {n:>9d}")
+        if not a.calendar_only:
+            res = load(conn, data, force=a.force)
+            print(f"testbed {res['status']} (hash {res['hash'][:16]})")
+            for t, n in counts(conn).items():
+                print(f"  {t:28s} {n:>9d}")
+        if a.calendar.exists():
+            print(f"  {'testbed.maintenance_calendar':28s} {load_calendar(conn, a.calendar, data):>9d}")
+        elif a.calendar_only:
+            raise SystemExit(f"no calendar at {a.calendar}: run services/scripts/build_maintenance_calendar.py first")
+        else:
+            print(f"no maintenance calendar at {a.calendar} (services/scripts/build_maintenance_calendar.py): not loaded")
     return 0
 
 
