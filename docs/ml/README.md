@@ -6,7 +6,7 @@
 | `02_injection_validation.md`, `injection_validation.json` | Checks that every injected event is visible where it should be and physically consistent |
 | `EnergyMind_meters_and_data_sources.pdf` | The meters, channels and sources the dataset is built from |
 | `dataset_v3_README.md` | The dataset: 13 houses, 2018 at 15 minutes, 492 events, train / validation / test by 14-day blocks |
-| `EnergyMind_model_benchmark.pdf`, `benchmark_single_house.csv`, `baselines.csv` | The model against unsupervised baselines (statistical, Isolation Forest, one-class SVM) and per house |
+| `EnergyMind_model_benchmark.pdf`, `benchmark_single_house_11_types.csv`, `baselines.csv` | The six models over the 11 anomaly types, against unsupervised baselines (statistical, Isolation Forest, one-class SVM) |
 | `EnergyMind_model_benchmark_final.pdf` | The benchmark of the model the platform runs: the 11 anomaly types, per type, detection, false alarms and hard negatives, from `results/detector/` |
 | `explainability.md`, `xai_shap_top_features.csv`, `xai_lime_vs_shap.csv` | SHAP and LIME: which features drive each type, and how far the two agree |
 | `leakage_audit.md`, `leakage_audit.csv` | Features that alone separate a type: expected by definition or suspect (none suspect) |

@@ -8,6 +8,7 @@ Everything below is in this repository. Open the file; PDFs are rebuilt from the
 |---|---|---|
 | Architecture report (35 pages) | [EnergyMind_Architecture.pdf](architecture/EnergyMind_Architecture.pdf) | [EnergyMind_Architecture.html](architecture/EnergyMind_Architecture.html) |
 | Model benchmark, 11 anomaly types | [EnergyMind_model_benchmark_final.pdf](ml/EnergyMind_model_benchmark_final.pdf) | `detector/training/scripts/15_final_benchmark.py`, `results/detector/` |
+| Model comparison, six models, 11 anomaly types (5 pages) | [EnergyMind_model_benchmark.pdf](ml/EnergyMind_model_benchmark.pdf) | `ml-github-update/` (scripts 23, 24), `results_11_types.json` |
 | Research paper (7 pages) | [main.pdf](../paper/main.pdf) | [main.tex](../paper/main.tex), numbers in [NUMBERS.md](../paper/NUMBERS.md) |
 
 ## Written reports (Markdown)
