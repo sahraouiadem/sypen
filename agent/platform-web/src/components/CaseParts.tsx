@@ -41,9 +41,10 @@ const OUTCOME: Record<string, string> = {
 };
 
 export function Checked({ d }: { d: Detail }) {
-  const laws = Object.entries(d.law_screen ?? {}).filter(([k]) => /^L\d+_/.test(k));
+  // law_screen holds only counts; the per-law results are in law_report (the investigation's own record)
+  const laws: [string, string][] = (d.law_report?.results ?? []).map((x) => [x.law_id, x.status]);
   const held = laws.filter(([, v]) => v === "verified").length, broken = laws.filter(([, v]) => v === "violated").length, na = laws.length - held - broken;
-  const checks = d.resource.proposal?.checks_run ?? [];
+  const checks = d.checks_run?.length ? d.checks_run : d.resource.proposal?.checks_run ?? [];   // a fallback proposal lists none
   const find = (...ids: string[]) => checks.find((c) => ids.includes(c.check_id));
   const nb = find("neighbour_voltage_consistency", "upstream_voltage_consistency", "feeder_power_balance"), m2 = find("check_meter_agreement");
   // an answer that could not decide is still work done: say what was measured and why it does not count either way
@@ -51,7 +52,7 @@ export function Checked({ d }: { d: Detail }) {
     : c.outcome === "unsupported" ? `Asked, not decisive here: ${(c.note || "the data could not settle it").replace(/\s*\(.*\)$/, "")}. It counts neither for nor against a cause.`
     : `${OUTCOME[c.outcome ?? ""] ?? `${cap(checkName(c.check_id))}: ${String(c.outcome ?? "run").replaceAll("_", " ")}.`}`;
   const rows: [string, string][] = [
-    ["Do the physical laws of the network hold?", !laws.length ? "Not screened on this case." : `${broken ? `No: ${broken} broken` : held ? "Yes, as far as they could be checked" : "Not decided"}: ${held} hold, ${broken} broken.${na ? ` ${na} more need data this feeder does not record (or daylight), so they count neither way.` : ""}`],
+    ["Do the physical laws of the network hold?", !laws.length ? "Not screened on this case." : `${broken ? `No: ${broken} broken, ${held} hold.` : held ? `Yes, as far as they could be checked: ${held} hold, none broken.` : "None could be tested on this window."}${na ? ` ${na} more could not apply here (an instrument this feeder lacks, no sunlight, or nothing for the law to test), so they count neither way.` : ""}`],
     ["Do the neighbours and the transformer see the same voltage?", say(nb)],
     ["Does the house's second meter see the same thing?", say(m2)],
   ];

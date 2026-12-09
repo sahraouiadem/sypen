@@ -131,3 +131,35 @@ def test_when_the_agent_cannot_conclude_the_fallback_keeps_the_houses_equipment_
     live = {h.kind for h in res.proposal.hypotheses if h.status != "eliminated"}
     assert {"battery_charge_failure", "battery_discharge_failure", "pv_underperformance"} <= live
     assert c.proposal_violations(res.proposal, env.request) == []
+
+
+
+def test_when_the_model_runs_out_of_quota_mid_case_the_fallback_still_reports_the_work_done(tmp_path):
+    """Seen live 2026-12-09: every key rate-limited after three turns, and the fallback explanation dropped the laws
+    and checks the agent had already run. An open case is not an empty one."""
+    from doubles import PlannerLLM
+    from env import planner_agent
+    from energymind_agent.llm.client import LLMUnavailable
+
+    class RunsOut(PlannerLLM):
+        def __init__(self, ref, turns):
+            super().__init__(ref)
+            self.left = turns
+
+        def complete(self, *a, **k):
+            if self.left == 0:
+                raise LLMUnavailable("rate limited on every key")
+            self.left -= 1
+            return super().complete(*a, **k)
+
+    env = Env(tmp_path, label="physical_event", conf=0.9, channels=())
+    laws = Laws([_law("L7_voltage_sensitivity", "verified", observed=1.2, meters=("meter:H12", "meter:J1"))])
+    holder = []
+    eng = env.engine(node_context=Ctx(FULL), laws=laws,
+                     agent=planner_agent(lambda: holder[0], env.audit, llm=RunsOut(lambda: holder[0], 3)))
+    holder.append(eng)
+    res = eng.investigate(env.request)
+    assert res.proposal.status == "fallback" and laws.calls
+    assert "L7_voltage_sensitivity" in res.proposal.explanation.text
+    assert any(x.check_id == "law_screen" for x in res.proposal.checks_run)
+    assert c.proposal_violations(res.proposal, env.request) == []

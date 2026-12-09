@@ -8,7 +8,7 @@ fallback proposal rather than an exception.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 
 from pydantic import ValidationError
@@ -270,7 +270,7 @@ def build_proposal(inq: Inquiry, policy: dict, now: datetime, *, trace_id: str, 
 def fallback_proposal(req: c.InvestigationRequest, reason: str, policy: dict, now: datetime, *, trace_id: str,
                       proposal_id: str, language: str = "fr", config: RuntimeConfig | None = None,
                       lead_basis: str = "scored", hyps: list[c.Hypothesis] | None = None,
-                      evidence_ids: list[str] | None = None) -> c.Proposal:
+                      evidence_ids: list[str] | None = None, done: Inquiry | None = None) -> c.Proposal:
     """Minimal, always-valid proposal: flag the readings and ask for an inspection. Used when the investigation
     cannot finish (deadline, failures) or when construction would otherwise break a contract rule."""
     inc, v = req.incident, primary_of(req.incident)
@@ -286,6 +286,8 @@ def fallback_proposal(req: c.InvestigationRequest, reason: str, policy: dict, no
     evidence = _unique([*v.evidence_ids, *(evidence_ids or []), *refs]) or [window_ref(v)]
     inq = Inquiry(request=req, hyps=hyps, evidence_ids=evidence, missing=list(v.missing), stop_reason=reason,
                   lead_basis=lead_basis)
+    if done is not None:        # the work already done is reported, even though the agent could not conclude
+        inq = replace(done, hyps=hyps, evidence_ids=evidence, stop_reason=reason, lead_basis=lead_basis)
     cfg = config or default_config()
     rationale = load_locale(language)["rationale"]
     specs = [ActionSpec(a, v.channels if a == "flag_sample" else [], {}, rationale[a]) for a in safe]
@@ -293,7 +295,7 @@ def fallback_proposal(req: c.InvestigationRequest, reason: str, policy: dict, no
         proposal_id=proposal_id, incident_id=inc.incident_id, incident_version=inc.incident_version,
         evidence_version=inc.evidence_version, verdict_label=v.label,
         confidence=v.confidence if v.confidence is not None else 0.0,   # a policy floor, never displayed
-        confidence_components=v.verdict.confidence_components if v.verdict else None, hypotheses=hyps, checks_run=[],
+        confidence_components=v.verdict.confidence_components if v.verdict else None, hypotheses=hyps, checks_run=inq.checks_run,
         affected_assets=[f"{v.node_id}/meter/{ch}" for ch in v.channels] or [f"{v.node_id}/meter"],
         evidence_ids=evidence, missing=list(v.missing),
         proposed_actions=_make_actions(inq, specs, policy, now, reason, allowed, language),

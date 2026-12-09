@@ -64,8 +64,8 @@ export type Detail = {
   verdict: { node_id?: string; label?: string; confidence?: number; explanation?: string;
     window?: { detector?: { types?: string[]; suggests?: string } } };
   verdicts: { node_id: string }[];
-  law_screen?: Record<string, string> | null;
-  checks_run?: unknown[]; decisions: Record<string, { outcome?: string; reason?: string }>; executed: string[];
+  law_screen?: Record<string, string> | null; law_report?: { results?: { law_id: string; status: string }[] } | null;
+  checks_run?: { check_id: string; outcome?: string; note?: string }[]; decisions: Record<string, { outcome?: string; reason?: string }>; executed: string[];
   attribution?: { method: string | null; items: ([string, number] | { feature: string; contribution: number })[]; limits?: string[] } | null;
   trace: (Record<string, unknown> & { type: string; ts?: string })[];
 };

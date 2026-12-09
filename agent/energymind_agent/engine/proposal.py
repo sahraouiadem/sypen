@@ -117,7 +117,8 @@ class ProposalSteps:
                 proposal = fallback_proposal(req, "tool_failure", self.policy, self.clock.now(), trace_id=trace,
                                              proposal_id=pid, language=self.language, config=self.cfg,
                                              lead_basis=state.get("lead_basis", "scored"),
-                                             hyps=self._hyps(state) or None, evidence_ids=list(state["evidence_ids"]))
+                                             hyps=self._hyps(state) or None, evidence_ids=list(state["evidence_ids"]),
+                                             done=inq)
             except NoSafeAction as exc:
                 state.update(final="rejected_input", step="done", error=str(exc))
                 return
