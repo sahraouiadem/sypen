@@ -6,7 +6,8 @@ import pytest
 import yaml
 
 from env import Env, planner_agent
-from energymind_agent.harness.groq_client import GroqLLM
+from energymind_agent.harness.groq_client import GroqLLM, KeySlot, groq_transport
+from energymind_agent.harness.wiring import api_keys
 from energymind_agent.harness.ratelimit import RateLimiter
 from energymind_agent.infra.config import Settings
 from energymind_agent.infra.paths import REPO_ROOT
@@ -15,11 +16,15 @@ pytestmark = pytest.mark.live
 
 
 def test_the_real_model_investigates_and_concludes(tmp_path):
-    key = Settings().groq_api_key
-    if key is None:
-        pytest.skip("GROQ_API_KEY not set")
+    s = Settings()
+    keys = api_keys(s.groq_api_key.get_secret_value() if s.groq_api_key else None,
+                    s.groq_api_keys.get_secret_value() if s.groq_api_keys else None)
+    if not keys:
+        pytest.skip("GROQ_API_KEY / GROQ_API_KEYS not set")
     cfg = yaml.safe_load((REPO_ROOT / "agent" / "configs" / "agent.yaml").read_text(encoding="utf-8"))["llm"]
-    llm = GroqLLM(cfg, api_key=key.get_secret_value(), limiter=RateLimiter(cfg["assumed_tpm"], cfg["assumed_rpd"]))
+    # the same key pool the platform's agent rotates over (harness/wiring.py), not the first key alone
+    llm = GroqLLM(cfg, slots=[KeySlot(k, RateLimiter(cfg["assumed_tpm"], cfg["assumed_rpd"]),
+                                      groq_transport(k, float(cfg["timeout_s"]))) for k in keys])
     env = Env(tmp_path, deadline_s=900)
     holder: list = []
     eng = env.engine(agent=planner_agent(lambda: holder[0], env.audit, llm=llm), language="en")
