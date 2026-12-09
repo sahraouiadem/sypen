@@ -25,6 +25,7 @@ export type Step = {
 };
 export type Replay = {
   state: string; position?: string; pace?: string; step_s?: number;
+  run?: string;   // token of the current stream run; its incident ids read "...run-<token>-..."
   summary?: Step;
   queue?: { nodes?: string[]; labels?: string[]; types?: string[] }[];
   current?: { nodes?: string[]; labels?: string[]; types?: string[] } | null;

@@ -445,6 +445,8 @@ def test_a_flagged_step_is_posted_at_once_and_the_pace_slows():
     assert [b["verdict"]["node_id"] for b in fp.verdicts] == ["house_01"] and len(fp.mounts) == 1
     assert fp.mounts[0]["data_t0"] == aware(2)                       # the event ends "now" when it is posted
     assert [p["pace"] for p in seen if p["phase"] == "clock"][1:] == ["investigation", "investigation"]
+    # every tick names the run whose incident ids it mounts, so the live screen can follow this run only
+    assert {p["run"] for p in seen if p["phase"] == "clock"} == {fp.mounts[0]["mount_id"].split("-")[1]}
 
 
 def test_a_separate_alarm_waits_until_the_running_case_settles():

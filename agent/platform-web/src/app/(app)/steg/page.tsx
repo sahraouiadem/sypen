@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import AlertsColumn, { openForSteg } from "@/components/Alerts";
@@ -40,7 +41,12 @@ export default function LivePage() {
   }, [ready, reduced, stopIntro]);
   const userLevel = useCallback((l: Level) => { stopIntro(); setLevel(l); }, [stopIntro]);
 
-  const open = useMemo(() => (inc.data ? openForSteg(inc.data) : []), [inc.data]);
+  // this screen follows the current stream run only: a restarted scenario would otherwise list the same planted event
+  // once per run. Earlier runs' cases stay on the Cases page.
+  const run = rep.data?.run;
+  const rows = useMemo(() => (inc.data && run ? inc.data.filter((r) => r.incident_id.includes(`run-${run}-`)) : inc.data), [inc.data, run]);
+  const earlier = (inc.data?.length ?? 0) - (rows?.length ?? 0);
+  const open = useMemo(() => (rows ? openForSteg(rows) : []), [rows]);
   const power = rep.data?.summary?.power_kw;
   // a house is coloured by its latest OPEN case only: closed and replaced cases are not in `open`, and an older open
   // case of the same house does not keep it red once a newer one exists
@@ -87,12 +93,14 @@ export default function LivePage() {
         <Scene feeder={feeder.data ?? null} feederError={feeder.isError ? why(feeder.error) : feeder.data?.source?.startsWith("unavailable") ? feeder.data.source : null}
           power={power ?? {}} info={info} level={level} onLevel={userLevel} onReady={() => setReady(true)} selected={selected} onSelect={setSelected}
           onOpen={(h) => router.push(`/steg/house/?h=${encodeURIComponent(h)}`)} height={600} />
-        <AlertsColumn rows={inc.data} error={inc.error} loading={inc.isPending}
-          className="h-[600px]" />
+        <div className="flex h-[600px] flex-col">
+          <AlertsColumn rows={rows} error={inc.error} loading={inc.isPending} className="min-h-0 flex-1" />
+          {earlier > 0 && <p className="mt-2 text-[12px] text-muted">This stream run only. Earlier runs&rsquo; cases are on the <Link className="text-brand hover:underline" href="/steg/cases/">Cases</Link> page.</p>}
+        </div>
       </div>
 
       <ScenarioPicker />
-      <LiveInvestigation rows={inc.data} />
+      <LiveInvestigation rows={rows} />
       <StreamHeat q={rep} />
       <DataEntering q={rep} />
 

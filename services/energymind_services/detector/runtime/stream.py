@@ -210,7 +210,7 @@ class StreamDriver:
         keep = int(self.s["windows_posted_per_node"])
         reports = []
         if on_progress:
-            on_progress({"phase": "scored", "events": len(chosen)})
+            on_progress({"phase": "scored", "events": len(chosen), "run": ident.token})
         for k, ev in enumerate(chosen, start=skip):
             if should_stop and should_stop():
                 break
@@ -273,7 +273,7 @@ class StreamDriver:
 
         def publish():
             if on_progress:
-                on_progress({"phase": "queue", "queue": [e.summary() for e in queue],
+                on_progress({"phase": "queue", "run": ident.token, "queue": [e.summary() for e in queue],
                              "current": state["current"].summary() if state["current"] else None,
                              "position": state["position"]})
 
@@ -480,7 +480,7 @@ class StreamDriver:
                 power = {str(h): round(float(p) / 1000, 2) for h, p in zip(rows[self.plugin.node_col if hasattr(
                     self.plugin, "node_col") else "house_id"], rows["f::P_TOT"]) if p == p}
             if on_progress:
-                on_progress({"phase": "clock", "position": aware(t + self.step).isoformat(),
+                on_progress({"phase": "clock", "run": ident.token, "position": aware(t + self.step).isoformat(),
                              "pace": "catching up" if spent > step_s else pace, "step_s": round(step_s, 1),
                              "summary": {"time": aware(t).isoformat(), "power_kw": power,
                                          "flagged": sorted({v["node_id"] for v in alarms}),

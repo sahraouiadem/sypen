@@ -196,7 +196,7 @@ class ClockDriver:
 
     def clock_mode(self, start, end, nodes=None, should_stop=None, on_progress=None, injections=None):
         for k in range(self.steps):
-            on_progress({"phase": "clock", "position": f"2018-02-12T0{k}:15:00+01:00", "pace": "fast", "step_s": 5,
+            on_progress({"phase": "clock", "run": "tok123", "position": f"2018-02-12T0{k}:15:00+01:00", "pace": "fast", "step_s": 5,
                          "summary": {"time": f"2018-02-12T0{k}:00:00+01:00", "power_kw": {"house_01": 1.2},
                                      "flagged": [], "injected": []}, "queue": [], "current": None})
         while not self.gate.wait(0.02):
@@ -213,6 +213,7 @@ def test_the_status_carries_the_clock_and_the_strip(monkeypatch):
         if len(s.get("strip") or []) == 3:
             break
         time.sleep(0.02)
+    assert s["run"] == "tok123"
     assert s["pace"] == "fast" and s["step_s"] == 5 and s["summary"]["power_kw"] == {"house_01": 1.2}
     assert [x["time"] for x in s["strip"]][0].startswith("2018-02-12T00:00") and s["position"].startswith("2018-02-12T02:15")
     d.gate.set()

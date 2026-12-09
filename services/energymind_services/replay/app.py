@@ -229,6 +229,8 @@ class Runner:
 
     def _progress(self, p: dict) -> None:
         with self.lock:
+            if p.get("run"):                                 # the token in this run's incident ids (run-<token>-...)
+                self.state["run"] = p["run"]
             if p.get("phase") == "scored":
                 self.state["events_total"] = p["events"]
                 if self.state["state"] == "starting":
