@@ -23,6 +23,14 @@ from report_style import (LIGHT, MPL_FONT, NAVY, box, footer_fn, s_b, s_bul, s_c
 
 warnings.filterwarnings("ignore")
 ALGOS = ["xgboost", "lightgbm", "random_forest", "hist_gb", "mlp", "extra_trees"]
+import argparse
+_ap = argparse.ArgumentParser()
+_ap.add_argument("--models", default="", help="comma-separated subset, e.g. lightgbm,xgboost")
+_ap.add_argument("--out", default="EnergyMind_model_benchmark.pdf")
+_a = _ap.parse_args()
+if _a.models:
+    ALGOS = _a.models.split(",")
+TAG = "_" + "_".join(ALGOS) if _a.models else ""        # keeps the figures of a subset apart from the full report's
 NAME = {"xgboost": "XGBoost", "hist_gb": "HistGradientBoosting", "random_forest": "Random Forest", "lightgbm": "LightGBM",
         "mlp": "MLP (neural net)", "extra_trees": "Extra Trees"}
 SHORT = {"xgboost": "XGB", "hist_gb": "HistGB", "random_forest": "RF", "lightgbm": "LGBM", "mlp": "MLP", "extra_trees": "ExtraT"}
@@ -65,8 +73,8 @@ def hbar(values, path, xlabel, fmt, dots=False, lo=0.0):
 
 
 lo = np.floor(min(o[a]["macro_f1"] for a in ALGOS) * 50) / 50 - 0.02
-hbar({a: o[a]["macro_f1"] for a in ALGOS}, FIGS / "bench_macro_f1.png", "Macro F1 on the test set (mean over the anomaly types)", "{:.3f}", dots=True, lo=lo)
-hbar({a: o[a]["false_alarms_per_house_day"] for a in ALGOS}, FIGS / "bench_false_alarms.png",
+hbar({a: o[a]["macro_f1"] for a in ALGOS}, FIGS / f"bench_macro_f1{TAG}.png", "Macro F1 on the test set (mean over the anomaly types)", "{:.3f}", dots=len(ALGOS) > 3, lo=lo)
+hbar({a: o[a]["false_alarms_per_house_day"] for a in ALGOS}, FIGS / f"bench_false_alarms{TAG}.png",
      "False alarms per house-day (lower is better)", "{:.3f}")
 
 RAMP = [(0.0, "#f0efec"), (0.60, "#cde2fb"), (0.70, "#9ec5f4"), (0.80, "#6da7ec"), (0.90, "#3987e5"), (0.97, "#1c5cab")]
@@ -81,7 +89,7 @@ def cell(v, r, c):
 S = []
 b = o[BEST]
 S.append(Paragraph("EnergyMind Tunisia: anomaly-detection model benchmark", s_title))
-S.append(Paragraph("Six machine-learning models, each using ONE house and its transformer measurements "
+S.append(Paragraph(f"{ {2: 'Two', 6: 'Six'}.get(len(ALGOS), len(ALGOS)) } machine-learning models, each using ONE house and its transformer measurements "
                    "(no neighbouring houses), on the simulated Tunisian low-voltage network. Scores are over the 11 anomaly types the platform reports.", s_sub))
 S.append(box(f"<b>Result.</b> <b>{NAME[BEST]}</b> is the recommended model (best validation macro F1, "
              f"{b['val_macro_f1']:.3f}). On the untouched test set it finds {b['detect_recall']*100:.1f} % of the anomalous "
@@ -154,10 +162,10 @@ S.append(KeepTogether([Paragraph("3b. Baselines: the Phase 1 model families", s_
                        table(rows, [36 * mm, 30 * mm] + [14.8 * mm] * 6, num_from=2, valign="MIDDLE",
                              extra=[("BACKGROUND", (0, len(rows) - 1), (-1, len(rows) - 1), LIGHT)])]))
 
-S.append(KeepTogether([Paragraph("4. Figures", s_h), Image(str(FIGS / "bench_macro_f1.png"), width=160 * mm, height=160 * mm * 2.3 / 6.3),
-                       Paragraph(f"Figure 1. Macro F1 on the test set. Dark = recommended model ({NAME[BEST]}). The axis does not "
-                                 "start at 0, to show the differences.", s_cap)]))
-S.append(KeepTogether([Image(str(FIGS / "bench_false_alarms.png"), width=160 * mm, height=160 * mm * 2.3 / 6.3),
+S.append(KeepTogether([Paragraph("4. Figures", s_h), Image(str(FIGS / f"bench_macro_f1{TAG}.png"), width=160 * mm, height=160 * mm * 2.3 / 6.3),
+                       Paragraph(f"Figure 1. Macro F1 on the test set. Dark = recommended model ({NAME[BEST]})."
+                                 + (" The axis does not start at 0, to show the differences." if len(ALGOS) > 3 else ""), s_cap)]))
+S.append(KeepTogether([Image(str(FIGS / f"bench_false_alarms{TAG}.png"), width=160 * mm, height=160 * mm * 2.3 / 6.3),
                        Paragraph("Figure 2. False-alarm episodes on normal data.", s_cap)]))
 
 S.append(Paragraph("5. F1 per anomaly type (test set)", s_h))
@@ -172,9 +180,9 @@ for i, l in enumerate(L11, start=1):
         else:
             v = R[a]["per_label"][l]["f1"]; r.append(f"{v:.2f}"); ext += cell(v, i, 2 + j)
     rows.append(r)
-S.append(table(rows, [44 * mm, 24 * mm] + [17 * mm] * 6, extra=ext, num_from=2, valign="MIDDLE"))
-S.append(Paragraph("Darker cell = higher F1 (steps at 0.60, 0.70, 0.80, 0.90, 0.97). off = disabled. Abbreviations: XGB XGBoost, "
-                   "HistGB HistGradientBoosting, RF Random Forest, LGBM LightGBM, ExtraT Extra Trees.", s_cap))
+S.append(table(rows, [44 * mm, 24 * mm] + [17 * mm] * len(ALGOS), extra=ext, num_from=2, valign="MIDDLE"))
+S.append(Paragraph("Darker cell = higher F1 (steps at 0.60, 0.70, 0.80, 0.90, 0.97). off = disabled. Abbreviations: "
+                   + ", ".join(f"{SHORT[a]} {NAME[a]}" for a in ORDER) + ".", s_cap))
 easy = [l for l in L11 if all(l not in R[a]["disabled_labels"] and R[a]["per_label"][l]["f1"] >= 0.97 for a in ALGOS)]
 hard = [l for l in L11 if l not in DIS and min(R[a]["per_label"][l]["f1"] for a in ALGOS) < 0.9]
 S.append(Paragraph("<b>Easy for every model (F1 ≥ 0.97):</b> " + ", ".join(nm(l) for l in easy) + ".", s_b))
@@ -274,8 +282,10 @@ for t in ["All data are simulated (one network, one year). Real data will be noi
           "a type the model cannot separate on validation is switched off and scores 0 in the macro average.",
           "Event counts follow the shared metric code as it stands (an overlapping event of another type "
           "no longer counts as an event of the type); earlier versions of this report counted more events.",
-          "Random Forest, Extra Trees, LightGBM and XGBoost reproduce their saved scores exactly. HistGradientBoosting and MLP "
-          "were re-fitted with the same settings and seeds and differ by up to 0.003 macro F1; their thresholds were tuned again on validation."]:
+          ("Random Forest, Extra Trees, LightGBM and XGBoost reproduce their saved scores exactly. HistGradientBoosting and MLP "
+           "were re-fitted with the same settings and seeds and differ by up to 0.003 macro F1; their thresholds were tuned again on validation."
+           if {"hist_gb", "mlp"} & set(ALGOS) else
+           "LightGBM and XGBoost are the saved models: their saved macro F1 is reproduced exactly from the saved files.")]:
     S.append(Paragraph(t, s_bul, bulletText="•"))
 
 S.append(Paragraph("9. Files", s_h))
@@ -286,7 +296,7 @@ S.append(Paragraph("Models and results: <font name='M'>models/single_house/</fon
                    "baselines: <font name='M'>05c_baselines.py</font>. "
                    "Test a model: <font name='M'>detector/test_anomaly.py --model single_house_&lt;model&gt;</font>.", s_b))
 
-out = REPORTS / "EnergyMind_model_benchmark.pdf"
+out = REPORTS / _a.out
 SimpleDocTemplate(str(out), pagesize=A4, leftMargin=20 * mm, rightMargin=20 * mm, topMargin=16 * mm, bottomMargin=18 * mm,
                   title="EnergyMind Tunisia: model benchmark", author="EnergyMind").build(
     S, onFirstPage=footer_fn("EnergyMind Tunisia · Model benchmark (one house + transformer)"),

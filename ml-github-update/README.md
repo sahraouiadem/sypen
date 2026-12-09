@@ -8,8 +8,9 @@ changed: the six models are scored again, nothing is trained on new data.
 | File here | Copy to | What it is |
 |---|---|---|
 | `reports/EnergyMind_model_benchmark.pdf` | `reports/` (replaces the old one) | the benchmark, 5 pages, over 11 anomaly types |
+| `reports/EnergyMind_model_benchmark_lightgbm_xgboost.pdf` | `reports/` | the same report for LightGBM and XGBoost only (`24_... --models lightgbm,xgboost --out ...`) |
 | `reports/benchmark_single_house_11_types.csv` | `reports/` | one row per model: scores and F1 of each of the 11 types |
-| `reports/figures/bench_macro_f1.png`, `bench_false_alarms.png`, `xai_shap_top_11_types.png` | `reports/figures/` | the figures of the PDF |
+| `reports/figures/bench_macro_f1.png`, `bench_false_alarms.png`, `xai_shap_top_11_types.png` (and the two `*_lightgbm_xgboost.png`) | `reports/figures/` | the figures of the PDF |
 | `training_code/models/single_house/results_11_types.json` | same path | per model: overall, per type, per event, disabled types |
 | `training_code/scripts/23_score_11_types.py` | same path | scores the saved probabilities on the 11 types |
 | `training_code/scripts/24_benchmark_report_11_types.py` | same path | builds the PDF from `results_11_types.json` |
