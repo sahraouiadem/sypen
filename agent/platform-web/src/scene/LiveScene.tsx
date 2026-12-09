@@ -9,7 +9,7 @@ import { layoutFeeder, type Layout } from "@/lib/layout";
 import type { Feeder } from "@/lib/types";
 import { kw as _kw } from "@/lib/domain";
 import { houseName } from "@/lib/words";
-import CountryMap from "./CountryMap";
+import CountryMap, { DOT } from "./CountryMap";
 import RegionSearch from "./RegionSearch";
 import Neighbourhood from "./Neighbourhood";
 import { C, type Status } from "./palette";
@@ -125,15 +125,16 @@ export default function LiveScene({ feeder, feederError, power, info, level, onL
   };
 
   return (
-    <div ref={wrap} className="relative overflow-hidden rounded-xl border border-line bg-[#dfe9f5] shadow-card" style={{ height, cursor: overGov ? "pointer" : undefined }}>
+    <div ref={wrap} className="relative overflow-hidden rounded-2xl border border-[#c9dbea] bg-[#cfe0ee] shadow-card" style={{ height, cursor: overGov ? "pointer" : undefined }}>
       <Canvas dpr={[1, 1.75]} frameloop={!active ? "never" : reduced ? "demand" : "always"} camera={{ fov: 38, near: 0.05, far: 500, position: [CENTRE[0], 150, 80] }}
         gl={{ antialias: true, powerPreference: "high-performance" }} onCreated={({ scene }) => { scene.background = new THREE.Color(C.sea); onReady?.(); }}>
         <hemisphereLight args={["#ffffff", "#b9c8dc", 1.35]} />
         <directionalLight position={[30, 60, 20]} intensity={1.6} />
         <Rig goal={goal} reduced={reduced} />
         <Redraw deps={[power, info, hovered, level, selected, active, overGov?.gov.name, region]} />
-        <CountryMap labels={far} towns={level === "tunisia"} cells={{ interactive: level === "tunisia", hover: overGov?.gov ?? null, focus: level === "region" ? focus : null, onHover: onHoverGov, onPick: pickGov }} />
-        <Marker visible={far} reduced={reduced} size={level === "tunisia" ? 6 : 1} onHover={onHoverGov} onPick={pickGov} />
+        <CountryMap labels={far} towns={level === "tunisia"} reduced={reduced}
+          tunis={Object.values(info).some((i) => i.status === "red") ? "red" : Object.values(info).some((i) => i.status === "amber") ? "amber" : "ok"} cells={{ interactive: level === "tunisia", hover: overGov?.gov ?? null, focus: level === "region" ? focus : null, onHover: onHoverGov, onPick: pickGov }} />
+        <Marker visible={level === "region"} reduced={reduced} size={level === "tunisia" ? 6 : 1} onHover={onHoverGov} onPick={pickGov} />
         {layout && (
           <group key={region.name} position={seatOf(region)} scale={S} visible={level !== "tunisia"}>
             <Neighbourhood layout={layout} status={status} power={live ? powerRef : noPower} hovered={live ? hovered : null} selected={live ? selected : null}
@@ -145,10 +146,10 @@ export default function LiveScene({ feeder, feederError, power, info, level, onL
 
       {/* the level switch and the way in */}
       <div className="absolute left-3 top-3 flex items-center gap-2">
-        <div role="group" aria-label="Zoom level" className="flex rounded-lg border border-line bg-white/95 p-0.5 text-[12.5px] shadow-card backdrop-blur">
+        <div role="group" aria-label="Zoom level" className="flex rounded-full border border-white/80 bg-white/90 p-1 text-[12.5px] shadow-[0_4px_14px_rgba(40,60,90,0.14)] backdrop-blur">
           {LEVELS.map(([l, text]) => (
             <button key={l} type="button" disabled={l === "house" && (!selected || !live)} aria-pressed={level === l} onClick={() => onLevel(l)}
-              className={cx("rounded-md px-3 py-1.5 font-medium transition-colors", level === l ? "bg-brand text-white" : "text-ink hover:bg-slate-100", "disabled:text-slate-300 disabled:hover:bg-transparent")}>{text}</button>
+              className={cx("rounded-full px-4 py-1.5 font-semibold transition-colors", level === l ? "bg-brand text-white shadow-[0_2px_6px_rgba(29,95,209,0.35)]" : "text-slate-600 hover:bg-slate-100 hover:text-ink", "disabled:text-slate-300 disabled:hover:bg-transparent")}>{text}</button>
           ))}
         </div>
       </div>
@@ -165,7 +166,7 @@ export default function LiveScene({ feeder, feederError, power, info, level, onL
         </div>
       )}
       {far && (
-        <p className="absolute bottom-12 right-3 max-w-[240px] rounded-lg bg-white/95 px-3 py-1.5 text-right text-[11.5px] text-muted shadow-card">
+        <p className="absolute bottom-3 right-3 max-w-[260px] rounded-xl bg-white/80 px-3 py-1.5 text-right text-[11px] leading-snug text-slate-600 backdrop-blur">
           Governorate boundaries are approximate: the area nearest each governorate seat, cut to the country outline.
         </p>
       )}
@@ -192,11 +193,22 @@ export default function LiveScene({ feeder, feederError, power, info, level, onL
           <b className="text-slate-700">Unavailable: the feeder.</b> {feederError ?? "The service lists no houses."}
         </p>
       )}
-      <ul className="absolute bottom-3 left-3 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg bg-white/95 px-3 py-1.5 text-[12px] text-muted shadow-card" aria-label="Legend">
-        {!live && <li className="flex items-center gap-1.5"><span aria-hidden className="inline-block h-2 w-2 rounded-full bg-slate-300" />No live data</li>}
-        <li className="flex items-center gap-1.5"><span aria-hidden className="inline-block h-2 w-2 rounded-full bg-slate-400" />No emergency</li>
-        <li className="flex items-center gap-1.5"><Dot tone="danger" />Emergency</li>
-        <li className="flex items-center gap-1.5"><span aria-hidden className="inline-block h-2 w-2 rounded-full" style={{ background: C.flowIn }} />Power flowing now</li>
+      <ul className="absolute bottom-3 left-3 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-full bg-white/90 px-4 py-1.5 text-[12px] text-slate-600 shadow-[0_4px_14px_rgba(40,60,90,0.12)] backdrop-blur" aria-label="Legend">
+        {level === "tunisia" ? (
+          <>
+            <li className="flex items-center gap-1.5"><span aria-hidden className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: DOT[Object.values(info).some((i) => i.status === "red") ? "red" : "ok"] }} />Tunis, live</li>
+            <li className="flex items-center gap-1.5"><span aria-hidden className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: DOT.peer }} />Noosphere site, shares case cards</li>
+            <li className="flex items-center gap-1.5"><span aria-hidden className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: DOT.none }} />No live data</li>
+            <li className="flex items-center gap-1.5"><span aria-hidden className="inline-block h-2 w-2 rounded-sm bg-[#ef8f1c]" />Homes and buildings (illustration)</li>
+          </>
+        ) : (
+          <>
+            {!live && <li className="flex items-center gap-1.5"><span aria-hidden className="inline-block h-2 w-2 rounded-full bg-slate-300" />No live data</li>}
+            <li className="flex items-center gap-1.5"><span aria-hidden className="inline-block h-2 w-2 rounded-full bg-slate-400" />No emergency</li>
+            <li className="flex items-center gap-1.5"><Dot tone="danger" />Emergency</li>
+            <li className="flex items-center gap-1.5"><span aria-hidden className="inline-block h-2 w-2 rounded-full" style={{ background: C.flowIn }} />Power flowing now</li>
+          </>
+        )}
       </ul>
     </div>
   );

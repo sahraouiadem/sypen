@@ -84,8 +84,8 @@ export default function Settlements({ rings }: { rings: Pt[][] }) {
   const { houses, blocks } = useMemo(() => placeSettlements(rings), [rings]);
   return (
     <group>
-      <Instances items={houses} color="#ffffff" roof="#e8a98c" />
-      <Instances items={blocks} color="#c9d5e6" />
+      <Instances items={houses} color="#fff6e6" roof="#ef8f1c" />
+      <Instances items={blocks} color="#f3e6cc" roof="#d9772a" />
     </group>
   );
 }

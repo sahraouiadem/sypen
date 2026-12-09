@@ -1,9 +1,11 @@
 "use client";
 import { Html, Line } from "@react-three/drei";
+import { useFrame } from "@react-three/fiber";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
-import { CITIES, FEEDER_GOV, govAreas, project, type Gov, type Pt } from "@/lib/geo";
+import { CITIES, FEEDER_GOV, GOVERNORATES, govAreas, project, type Gov, type Pt } from "@/lib/geo";
+import { cx } from "@/components/ui";
 import { C } from "./palette";
 import Settlements from "./Settlements";
 
@@ -41,7 +43,7 @@ function Cells({ rings, interactive, hover, focus, onHover, onPick }: CellProps 
               onPointerOut={() => onHover(null)} onClick={(e) => { e.stopPropagation(); onPick(gov); }}>
               <meshBasicMaterial color={live ? C.line : on || sel ? "#f5a524" : C.line} transparent depthWrite={false} opacity={on ? 0.34 : sel ? 0.26 : live ? 0.1 : 0} />
             </mesh>
-            {lines.map((pts, i) => <Line key={i} points={pts} color={on || sel ? "#0b2547" : "#9fb2cc"} lineWidth={on || sel ? 1.6 : 0.7} />)}
+            {lines.map((pts, i) => <Line key={i} points={pts} color={on || sel ? "#6b5434" : "#c8b28c"} lineWidth={on || sel ? 1.5 : 0.6} />)}
           </group>
         );
       })}
@@ -49,9 +51,57 @@ function Cells({ rings, interactive, hover, focus, onHover, onPick }: CellProps 
   );
 }
 
-/** The country, extruded a little, with its outline and the cities. The outline is a small public-domain file. */
-/** `towns`: the houses and buildings drawn over the whole country (frontend only), shown at country level. */
-export default function CountryMap({ labels, cells, towns = false }: { labels: boolean; cells?: CellProps; towns?: boolean }) {
+/** Tunis's colour is the live feeder's real state; Sfax and Djerba are Noosphere sites (they share cards, no health is
+ * known); every other city has no live data and stays neutral. No status is ever invented for a city. */
+export type TunisState = "red" | "amber" | "ok";
+export const PEER_CITIES: Record<string, string> = { Sfax: "Sfax factory", Djerba: "Djerba microgrid" };
+export const DOT: Record<string, string> = { red: "#d92d20", amber: "#f08c00", ok: "#16a34a", peer: "#0e9aa7", none: "#8a8f98" };
+// labels set to the west of their dot, as on a printed map, so the coastal cities do not collide
+const LEFT = new Set(["Kairouan", "Kasserine", "Gafsa", "Tozeur", "Gabes"]);
+const govOf = (city: string) => GOVERNORATES.find((g) => g.name === city) ?? (city === "Djerba" ? GOVERNORATES.find((g) => g.name === "Medenine") : undefined);
+
+/** Thin arcs from Tunis to the Noosphere sites, a card travelling along each. */
+function Links({ reduced }: { reduced: boolean }) {
+  const [tx, ty] = project(10.18, 36.81);
+  const arcs = useMemo(() => CITIES.filter((c) => PEER_CITIES[c.name]).map((c) => {
+    const [x, y] = project(c.lon, c.lat);
+    const curve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(tx, DEPTH + 0.05, -ty),
+      new THREE.Vector3((tx + x) / 2 + 4.5, DEPTH + 1.2, -(ty + y) / 2), new THREE.Vector3(x, DEPTH + 0.05, -y));
+    return { name: c.name, curve, pts: curve.getPoints(48) };
+  }), [tx, ty]);
+  const dots = useRef<(THREE.Mesh | null)[]>([]);
+  useFrame(({ clock }) => arcs.forEach((a, i) => {
+    const m = dots.current[i];
+    if (m) m.position.copy(a.curve.getPoint(reduced ? 0.5 : (clock.elapsedTime * 0.22 + i * 0.5) % 1));
+  }));
+  return (
+    <group>
+      {arcs.map((a, i) => (
+        <group key={a.name}>
+          <Line points={a.pts} color={DOT.peer} lineWidth={1.2} transparent opacity={0.55} />
+          <mesh ref={(m) => { dots.current[i] = m; }}><sphereGeometry args={[0.16, 12, 12]} /><meshBasicMaterial color={DOT.peer} /></mesh>
+        </group>
+      ))}
+    </group>
+  );
+}
+
+function CityMarker({ name, tone, title, left, onPick }: { name: string; tone: string; title: string; left?: boolean; onPick?: () => void }) {
+  return (
+    <button type="button" onClick={onPick} title={title} aria-label={`${name}: ${title}`}
+      className={cx("group pointer-events-auto flex items-center gap-1.5 whitespace-nowrap", left && "flex-row-reverse")}>
+      <span className="relative grid h-4 w-4 place-items-center">
+        <span aria-hidden className={cx("absolute inset-[-5px] rounded-full opacity-30", tone === "red" && "motion-safe:animate-ping")} style={{ background: DOT[tone] }} />
+        <span aria-hidden className="relative h-3 w-3 rounded-full border-2 border-white shadow-[0_1px_3px_rgba(60,40,10,0.45)]" style={{ background: DOT[tone] }} />
+      </span>
+      <span className="rounded-md bg-white/75 px-1 text-[11.5px] font-semibold text-[#2b2418] shadow-[0_1px_2px_rgba(60,40,10,0.15)] group-hover:bg-white">{name}</span>
+    </button>
+  );
+}
+
+/** The country, extruded a little, with its outline and the cities. `towns`: houses and buildings over the whole country
+ * (frontend only) and the Noosphere links, at country level. `tunis`: the live feeder's state. */
+export default function CountryMap({ labels, cells, towns = false, tunis = "ok", reduced = false }: { labels: boolean; cells?: CellProps; towns?: boolean; tunis?: TunisState; reduced?: boolean }) {
   const q = useQuery({ queryKey: ["tunisia"], queryFn: loadGeo, staleTime: Infinity, retry: 1 });
   const parts = useMemo(() => {
     const g = q.data;
@@ -78,17 +128,22 @@ export default function CountryMap({ labels, cells, towns = false }: { labels: b
         <meshStandardMaterial attach="material-1" color={C.landSide} roughness={1} />
       </mesh>
       {/* a screen-width outline would cross the houses once zoomed in: drawn only at country / region level */}
-      {labels && parts.lines.map((pts, i) => <Line key={i} points={pts} color={C.outline} lineWidth={1.6} />)}
+      {labels && parts.lines.map((pts, i) => <Line key={i} points={pts} color={C.outline} lineWidth={1.1} />)}
+      {towns && <Links reduced={reduced} />}
       {labels && cells && <Cells rings={parts.rings} {...cells} />}
       {towns && <Settlements rings={parts.rings} />}
-      {CITIES.map((c) => {
+      {labels && CITIES.map((c) => {
         const [x, y] = project(c.lon, c.lat);
+        const live = c.name === FEEDER_GOV.name, peer = PEER_CITIES[c.name];
+        const tone = live ? tunis : peer ? "peer" : "none";
+        const title = live ? (tunis === "red" ? "live, an emergency is open" : tunis === "amber" ? "live, a case waits for a decision" : "live, no emergency")
+          : peer ? `${peer}: a Noosphere site, shares case cards` : "no live data in this demo";
+        const g = govOf(c.name);
         return (
-          <group key={c.name} position={[x, DEPTH + 0.03, -y]}>
-            <mesh rotation={[-Math.PI / 2, 0, 0]}><circleGeometry args={[0.28, 16]} /><meshBasicMaterial color="#8da2be" /></mesh>
-            {labels && <Html center zIndexRange={[5, 0]} style={{ pointerEvents: "none" }}>
-              <span className="block -translate-y-3.5 select-none whitespace-nowrap text-[11px] font-medium text-slate-500">{c.name}</span>
-            </Html>}
+          <group key={c.name} position={[x, DEPTH + 0.05, -y]}>
+            <Html zIndexRange={[6, 0]} style={{ transform: LEFT.has(c.name) ? "translate(calc(-100% + 8px), -50%)" : "translate(-8px, -50%)" }}>
+              <CityMarker name={c.name} tone={tone} title={title} left={LEFT.has(c.name)} onPick={g && cells ? () => cells.onPick(g) : undefined} />
+            </Html>
           </group>
         );
       })}
