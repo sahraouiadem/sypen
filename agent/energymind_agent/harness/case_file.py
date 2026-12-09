@@ -65,7 +65,11 @@ class CaseFile(BaseModel):
         if state.get("used_checks"):
             parts.append(f"checks already run: {', '.join(state['used_checks'])}")
         if state.get("supported_checks"):
-            parts.append(f"checks this node supports: {', '.join(CaseFile._with_chance(state))}")
+            label = "checks this node supports"
+            if state.get("belief"):     # review 2026-12-09: a quoted study rate would fail the claim check
+                label += " (~ = how often it answered in the study: a planning estimate from the study, not " \
+                         "evidence: do not cite)"
+            parts.append(f"{label}: {', '.join(CaseFile._with_chance(state))}")
         return "; ".join(parts) or "unknown"
 
     @staticmethod
@@ -79,7 +83,7 @@ class CaseFile(BaseModel):
         out = []
         for chk in state["supported_checks"]:
             p = answer_chance(state["belief"], chk, state.get("case_channel"), alpha=alpha)
-            out.append(chk if p is None else f"{chk} (answers ~{p * 100:.0f} %)")
+            out.append(chk if p is None else f"{chk} (~{p * 100:.0f} %)")
         return out
 
     @staticmethod

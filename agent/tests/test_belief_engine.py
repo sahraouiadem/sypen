@@ -76,4 +76,6 @@ def test_the_budget_shows_the_chance_of_a_measured_check():
     text = CaseFile(incident_id="I-1", brief={}).render(
         {"belief": {NO_FAULT: 0.5, "sensor_bias": 0.5}, "supported_checks": ["neighbour_voltage_consistency"],
          "checks_used": 0, "max_checks": 3, "case_channel": "v"}, 2500)
-    assert "neighbour_voltage_consistency (answers ~" in text
+    assert "neighbour_voltage_consistency (~" in text
+    # review 2026-12-09: a study rate, not evidence - quoted in an explanation it would fail the claim check
+    assert "planning estimate from the study, not evidence: do not cite" in text
