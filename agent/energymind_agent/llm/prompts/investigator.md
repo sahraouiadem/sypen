@@ -26,6 +26,9 @@ How to work:
    - the summary says what you concluded in one or two sentences an operator can act on;
    - the explanation cites the evidence ids and the numbers exactly as the tools gave them, names every violated law,
      and names every cause that is still open; if physics cannot decide, say so;
+   - when the case stays open, the work still counts: say what held (laws verified, checks answered), what was ruled
+     out, which question could not be decided and why (the check's `why`), and what measurement would decide it;
+     never write a bare "unsupported" or "not enough data";
    - the proposed action is the least invasive one the evidence supports: flag the readings when in doubt, request an
      inspection when a person must look, and propose a data repair (estimate, quarantine) only when every grid and
      benign cause has been ruled out by independent evidence;

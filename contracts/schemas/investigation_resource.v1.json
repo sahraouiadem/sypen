@@ -226,6 +226,12 @@
         "outcome": {
           "title": "Outcome",
           "type": "string"
+        },
+        "note": {
+          "default": "",
+          "description": "the check's own reason, kept when it could not answer",
+          "title": "Note",
+          "type": "string"
         }
       },
       "required": [

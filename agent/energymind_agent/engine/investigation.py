@@ -352,7 +352,8 @@ class InvestigationSteps:
             state["results"].append(res.model_dump(mode="json"))
             state["checks_run"].append(c.CheckSummary(
                 check_id=check_id, evidence_id=res.evidence_id,
-                outcome=res.outcome if r.status == "ok" else "unsupported").model_dump(mode="json"))
+                outcome=res.outcome if r.status == "ok" else "unsupported",
+                note=res.check.note).model_dump(mode="json"))
             pending_weigh = (check_id, res.outcome if r.status == "ok" else "unsupported", res.check.supported)
             if r.status == "ok":
                 hyps = update_hypotheses(self._hyps(state), res, f"meter:{v.node_id}", v.channels,

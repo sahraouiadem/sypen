@@ -104,3 +104,14 @@ def test_template_for_a_benign_conclusion_is_calm():
     inq.hyps = [c.Hypothesis(kind="benign_new_load", status="supported", supporting_evidence_ids=["E94"])]
     en = render(inq, "en").text.lower()
     assert "no action" in en
+
+
+@pytest.mark.parametrize("lang", ["fr", "en", "ar"])
+def test_an_undecided_check_says_why_without_its_internal_figure(lang):
+    inq = make_inq()
+    r = inq.results[0]
+    note = "the suspect's own deviation is below what this check can see (gate 2.0x threshold)"
+    inq.results = [r.model_copy(update={"check": r.check.model_copy(update={"supported": False, "note": note})})]
+    e = render(inq, lang)
+    assert "the suspect's own deviation is below what this check can see" in e.text
+    assert "gate" not in e.text and check_text(e.text, allowed=[0.45]) == []

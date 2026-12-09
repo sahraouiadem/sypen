@@ -3197,6 +3197,7 @@ Example (`examples/44_tool_call_record.json`):
 | `check_id` | identifier | required | min length 1; max length 128 |
 | `evidence_id` | identifier | required | min length 1; max length 128 |
 | `outcome` | string | required |  |
+| `note` | string | optional | the check's own reason, kept when it could not answer; default `` |
 
 ### CitedValue
 

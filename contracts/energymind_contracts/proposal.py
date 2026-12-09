@@ -51,6 +51,7 @@ class CheckSummary(ContractModel):
     check_id: Identifier
     evidence_id: Identifier
     outcome: str
+    note: str = Field(default="", description="the check's own reason, kept when it could not answer")
 
 
 class CitedValue(ContractModel):

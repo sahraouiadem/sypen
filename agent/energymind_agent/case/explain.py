@@ -11,6 +11,11 @@ from .claim_checker import check_text
 from .inquiry import Inquiry, own_physics_lead
 from .locales import load_locale
 
+def _why(note: str, t: dict) -> str:
+    """The check's own reason for not deciding, without its internal gate figure (not a fact to cite)."""
+    return note.split(" (")[0].strip() or t["unsupported_why"]
+
+
 def _name(h: c.Hypothesis) -> str:
     return f"{h.kind}:{h.channel}" if h.channel else h.kind
 
@@ -39,7 +44,7 @@ def render(inq: Inquiry, language: str = "fr", *, rel_tol: float | None = None) 
     claims = []
     for r in inq.results:
         if not r.check.supported:
-            lines.append(t["unsupported"].format(check=r.request_check_id))
+            lines.append(t["unsupported"].format(check=r.request_check_id, why=_why(r.check.note, t)))
             continue
         obs = t["obs"].format(v=r.check.observed) if r.check.observed is not None else ""
         lines.append(t["check"].format(check=r.request_check_id, outcome=r.outcome, eid=r.evidence_id, obs=obs))
@@ -73,7 +78,7 @@ def render(inq: Inquiry, language: str = "fr", *, rel_tol: float | None = None) 
                                                 res=fit, status=sim.solver_status, eid=sim.evidence_id))
     for ch in v.physics_checks:
         if not ch.supported:
-            lines.append(t["unsupported"].format(check=ch.check_id))
+            lines.append(t["unsupported"].format(check=ch.check_id, why=_why(ch.note, t)))
     a = inq.attribution
     if a and a["items"]:
         method = a["method"] or t["labels"]["method_unknown"]

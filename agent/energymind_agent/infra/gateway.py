@@ -141,5 +141,5 @@ class ToolGateway:
             self._failed(ctx, costs_check)
             return "error", None, f"{type(exc).__name__}: {exc}"
         if isinstance(value, c.CheckResult) and not value.check.supported:
-            return "unsupported", value, "check could not be evaluated"
+            return "unsupported", value, value.check.note or "check could not be evaluated"
         return "ok", value, ""

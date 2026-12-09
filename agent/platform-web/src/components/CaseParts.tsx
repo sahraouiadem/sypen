@@ -29,18 +29,33 @@ export function KindCards({ kind }: { kind: Family }) {
   );
 }
 
+const OUTCOME: Record<string, string> = {
+  neighbours_moved: "Yes: the neighbours moved too, so the grid itself changed, not only this meter.",
+  neighbours_normal: "No: the neighbours stayed steady, so the change is local to this house.",
+  upstream_moved: "Yes: the transformer saw it too, so the change came from upstream.",
+  upstream_normal: "No: the transformer stayed steady, so the change is local to this house.",
+  balance_ok: "The feeder's power adds up: the readings are consistent with the transformer.",
+  balance_broken: "The feeder's power does not add up: one reading is not what the grid carried.",
+  meters_agree: "Yes: both meters read the same, so the reading is what the house really drew.",
+  meters_disagree: "No: the second meter disagrees, so the main meter is the suspect.",
+};
+
 export function Checked({ d }: { d: Detail }) {
   const laws = Object.entries(d.law_screen ?? {}).filter(([k]) => /^L\d+_/.test(k));
   const held = laws.filter(([, v]) => v === "verified").length, broken = laws.filter(([, v]) => v === "violated").length, na = laws.length - held - broken;
   const checks = d.resource.proposal?.checks_run ?? [];
   const find = (...ids: string[]) => checks.find((c) => ids.includes(c.check_id));
   const nb = find("neighbour_voltage_consistency", "upstream_voltage_consistency", "feeder_power_balance"), m2 = find("check_meter_agreement");
-  const say = (c?: { check_id: string; outcome?: string }) => (c ? `${cap(checkName(c.check_id))}: ${String(c.outcome ?? "run").replaceAll("_", " ")}.` : "Not enough data to answer.");
+  // an answer that could not decide is still work done: say what was measured and why it does not count either way
+  const say = (c?: { check_id: string; outcome?: string; note?: string }) => !c ? "Not asked on this case: the agent spent its checks on other questions."
+    : c.outcome === "unsupported" ? `Asked, not decisive here: ${(c.note || "the data could not settle it").replace(/\s*\(.*\)$/, "")}. It counts neither for nor against a cause.`
+    : `${OUTCOME[c.outcome ?? ""] ?? `${cap(checkName(c.check_id))}: ${String(c.outcome ?? "run").replaceAll("_", " ")}.`}`;
   const rows: [string, string][] = [
-    ["Do the physical laws of the network hold?", laws.length ? `${held} law${held === 1 ? "" : "s"} hold, ${broken} broken, ${na} not checkable here.` : "Not enough data to answer."],
+    ["Do the physical laws of the network hold?", !laws.length ? "Not screened on this case." : `${broken ? `No: ${broken} broken` : held ? "Yes, as far as they could be checked" : "Not decided"}: ${held} hold, ${broken} broken.${na ? ` ${na} more need data this feeder does not record (or daylight), so they count neither way.` : ""}`],
     ["Do the neighbours and the transformer see the same voltage?", say(nb)],
     ["Does the house's second meter see the same thing?", say(m2)],
   ];
+  const hy = d.resource.proposal?.hypotheses ?? [], out = hy.filter((h) => h.status === "eliminated").length, open = hy.filter((h) => h.status !== "eliminated").length;
   const broke = laws.filter(([, v]) => v === "violated").map(([k]) => lawName(k));
   return (
     <Card>
@@ -49,6 +64,7 @@ export function Checked({ d }: { d: Detail }) {
         {rows.map(([q, a]) => <li key={q} className="py-3"><p className="text-[14px] font-semibold">{q}</p><p className="mt-0.5 text-[13px] text-muted">{a}</p></li>)}
       </ul>
       {broke.length > 0 && <p className="border-t border-line px-5 py-3 text-[12.5px] text-muted">Broken: {broke.join(", ")}.</p>}
+      {hy.length > 0 && <p className="border-t border-line px-5 py-3 text-[12.5px] text-muted">What this settled: {out} possible cause{out === 1 ? "" : "s"} ruled out, {open} still in play{open > 1 ? ", so a person chooses with this evidence in hand" : ""}. Every answer above is on the audit trail.</p>}
     </Card>
   );
 }

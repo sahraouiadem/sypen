@@ -54,7 +54,7 @@ export type Hypothesis = { kind: string; channel?: string | null; status: "suppo
 export type ProposedAction = { action: string; action_hash: string; scope?: { node_id?: string } };
 export type Proposal = {
   status: string; confidence: number | null; escalation_reason: string; hypotheses: Hypothesis[];
-  proposed_actions: ProposedAction[]; checks_run?: { check_id: string; outcome?: string }[];
+  proposed_actions: ProposedAction[]; checks_run?: { check_id: string; outcome?: string; note?: string }[];
   explanation: { text: string; generator: string; language?: string };
   weighed?: { cause: string; p: number; close_min: number } | null;
 };

@@ -341,6 +341,7 @@ class AgenticSteps:
         return ToolOutcome(ok=True, evidence_id=res["evidence_id"],
                            summary={"check": args.check_id, "outcome": res["outcome"],
                                     "supported": res["check"]["supported"], "statistic": res.get("statistic"),
+                                    "why": res["check"].get("note") or None,
                                     "causes_changed": self._hyp_changes(before, state["hyps"])})
 
     def tool_simulate_hypothesis(self, state: dict, args) -> ToolOutcome:
