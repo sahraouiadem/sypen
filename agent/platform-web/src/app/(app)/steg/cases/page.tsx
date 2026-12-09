@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { KindChip } from "@/components/Alerts";
 import { Async, Card, Chip, PageTitle, cx } from "@/components/ui";
@@ -29,6 +30,7 @@ const TONE = ["bg-danger", "bg-warn-bar", "bg-info", "bg-ok"];
 
 export default function CasesPage() {
   const q = useGet<Incident[]>("/v1/platform/incidents", { refetchMs: 10000 });
+  const router = useRouter();
   const [f, setF] = useState<Filter>("all");
   const [openOnly, setOpenOnly] = useState(true);
   const [text, setText] = useState("");
@@ -63,7 +65,9 @@ export default function CasesPage() {
               </thead>
               <tbody>
                 {rows.slice(0, 200).map((r) => (
-                  <tr key={r.investigation_id} className="border-b border-line last:border-0 hover:bg-brand-soft/40">
+                  <tr key={r.investigation_id} className="cursor-pointer border-b border-line last:border-0 hover:bg-brand-soft/40"
+                    // the whole row opens the case, like a house on the map; the headline link stays for the keyboard
+                    onClick={(e) => { if (!(e.target as HTMLElement).closest("a")) router.push(`/steg/case/?id=${encodeURIComponent(r.investigation_id)}`); }}>
                     <td className="whitespace-nowrap py-3 pl-5 pr-4"><span className="flex items-center gap-2"><span aria-hidden className={cx("h-2 w-2 rounded-full", TONE[urgency(r)])} />{URGENCY[urgency(r)].name === "Data problems being checked" ? "Being checked" : URGENCY[urgency(r)].name.replace(/s$/, "")}</span></td>
                     <td className="whitespace-nowrap px-4 py-3 font-medium">{who(r)}</td>
                     <td className="px-4 py-3"><Link className="hover:text-brand hover:underline" href={`/steg/case/?id=${encodeURIComponent(r.investigation_id)}`}>{headline(r)}</Link></td>
