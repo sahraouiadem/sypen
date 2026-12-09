@@ -2,6 +2,9 @@
 # real data. The planner ranks checks by (causes it could separate) x (this rate); a rate of 0 is never planned.
 # observations / observed: runs per check and study cell, and per outcome; every elimination in reasoning.yaml
 # must be backed by them (ADR-6, tests/test_check_eliminations.py).
+# maintenance_window: asked only while frozen_or_dropout is open, so its none:<channel> cells are the hard negatives
+# whose `mimics` names it (hn_comms_maintenance, hn_holiday_absence: 29 windows per channel), not random clean windows. Perfect by
+# construction: the calendar is built from the comms-maintenance hard-negative rows (Task 7 measures 80 % coverage).
 definite_rate:
   check_meter_agreement: 0.568
   feeder_power_balance: 0.0
@@ -98,8 +101,8 @@ observations:
     falsified_reporting: 19
     frozen_or_dropout: 36
     grid_voltage_event: 104
-    none:p: 1266
-    none:v: 1266
+    none:p: 29
+    none:v: 29
     outage: 95
     pv_underperformance: 6
     sensor_bias:i: 16
@@ -340,8 +343,8 @@ observed:
       falsified_reporting: 19
       frozen_or_dropout: 36
       grid_voltage_event: 104
-      none:p: 1248
-      none:v: 1248
+      none:p: 12
+      none:v: 12
       outage: 95
       pv_underperformance: 6
       sensor_bias:i: 16
@@ -350,8 +353,8 @@ observed:
       sensor_noise:p: 21
       transformer_overload: 169
     planned_maintenance:
-      none:p: 18
-      none:v: 18
+      none:p: 17
+      none:v: 17
   neighbour_pv_consistency:
     pv_not_shared:
       none:p: 13

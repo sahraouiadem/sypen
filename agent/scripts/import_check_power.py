@@ -13,6 +13,7 @@ from pathlib import Path
 
 import yaml
 
+from energymind_agent.case.catalog import CHECKS
 from energymind_agent.infra.paths import SERVICES_RESULTS_DIR
 
 AGENT = Path(__file__).resolve().parents[1]
@@ -22,6 +23,12 @@ AGENT = Path(__file__).resolve().parents[1]
 SRC = SERVICES_RESULTS_DIR / f"check_power_{os.environ.get('EM_POWER_STUDY', 'v4')}.json"
 RATES_FALLBACK = SERVICES_RESULTS_DIR / "check_power.json"
 OUT = AGENT / "configs" / "check_power.yaml"
+# checks asked only while a cause is open (reasoning.yaml `when_open`) whose no-fault cells (none:<channel>) are the
+# CONDITIONAL population (review 2026-12-09): the hard negatives whose `mimics` field names one of those causes, i.e.
+# no-fault windows that look like that fault, not random clean windows (a case comes from a flagged window).
+# Circular by construction: the calendar is built from the comms-maintenance hard-negative rows, so it is perfect
+# here; Task 7 measures a calendar missing 20 % of its entries (--calendar-coverage 0.8).
+HARD_NEGATIVE_CLEAN = ("maintenance_window",)
 
 
 def main() -> None:
@@ -30,6 +37,8 @@ def main() -> None:
     observations: dict = defaultdict(lambda: defaultdict(int))          # check -> "kind[:channel]" -> runs
     observed: dict = defaultdict(lambda: defaultdict(lambda: defaultdict(int)))   # check -> outcome -> cell -> runs
     for r in study["rows"]:
+        if r["check"] in HARD_NEGATIVE_CLEAN and r["kind"] == "none":
+            continue                                   # replaced below by the hard negatives
         cell = r["kind"] + (f":{r['channel']}" if r.get("channel") else "")
         observations[r["check"]][cell] += r["n"]
         for outcome, k in r["outcomes"].items():
@@ -37,6 +46,15 @@ def main() -> None:
         if r.get("meaningful", True):                  # planner rates: only cells the check is meant for
             n[r["check"]] += r["n"]
             definite[r["check"]] += (r["definite_rate"] or 0.0) * r["n"]
+    pooled: dict[str, list[str]] = {}
+    for chk in HARD_NEGATIVE_CLEAN:
+        when = CHECKS[chk].when_open
+        pooled[chk] = sorted(k for k, causes in study["hard_negative_mimics"].items() if when & set(causes))
+        for kind in pooled[chk]:
+            for cell, outs in study["hard_negatives"][chk][kind].items():
+                for outcome, k in outs.items():
+                    observations[chk][cell] += k
+                    observed[chk][outcome][cell] += k
     rates = {k: round(definite[k] / n[k], 3) for k in sorted(n) if n[k]}
     rate_source = {k: SRC.name for k in rates}
     if RATES_FALLBACK.exists():
@@ -56,6 +74,12 @@ def main() -> None:
               "planned.\n")
     header += ("# observations / observed: runs per check and study cell, and per outcome; every elimination in "
                "reasoning.yaml\n# must be backed by them (ADR-6, tests/test_check_eliminations.py).\n")
+    for chk, kinds in pooled.items():
+        header += (f"# {chk}: asked only while {', '.join(sorted(CHECKS[chk].when_open))} is open, so its none:<channel> "
+                   f"cells are the hard negatives\n# whose `mimics` names it ({', '.join(kinds)}: "
+                   f"{observations[chk].get('none:p', 0)} windows per channel), not random clean windows. Perfect by\n"
+                   "# construction: the calendar is built from the comms-maintenance hard-negative rows (Task 7 measures "
+                   "80 % coverage).\n")
     OUT.write_text(header + yaml.safe_dump({"source": SRC.name, "definite_rate": rates, "definite_rate_source": rate_source,
                                             "observations": plain(observations), "observed": plain(observed)},
                                            sort_keys=True),

@@ -73,7 +73,7 @@ def candidate_checks(hyps: list[c.Hypothesis], supported_checks: Iterable[str], 
     scored = []
     for check_id in supported_checks:
         spec = CHECKS.get(check_id)
-        if spec is None or check_id in used:
+        if spec is None or check_id in used or (spec.when_open and not spec.when_open & open_kinds):
             continue
         sep = _separable(spec, open_kinds, eliminated, channels, prior, live=live)
         if need_independent_source and (spec.lineage != "independent" or spec.source != "meter"):

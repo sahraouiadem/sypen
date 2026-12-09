@@ -172,7 +172,8 @@ def run_labelled(clean_windows: int, seed: int, window_steps: int = 8, limit: in
     # v4's hard negatives: normal events made to look like faults, what a flagged window with no fault looks like.
     # They count in the clean cells beside the random windows (the agent must answer them as no fault).
     hard = hard_negative_windows(cfg, after)[:limit]
-    by_kind: dict = defaultdict(lambda: defaultdict(lambda: defaultdict(int)))   # check -> hn kind -> outcome -> runs
+    by_kind: dict = defaultdict(lambda: defaultdict(lambda: defaultdict(lambda: defaultdict(int))))   # check -> hn kind
+    # -> none:<channel> -> outcome -> runs
     for h in hard:
         end = min(h["end"] + step, h["start"] + window_steps * step)
         for ch in ("v", "p"):
@@ -181,7 +182,7 @@ def run_labelled(clean_windows: int, seed: int, window_steps: int = 8, limit: in
                 s = stats[(check, f"none:{ch}")]
                 s["n"] += 1
                 s["outcomes"][o.outcome] += 1
-                by_kind[check][h["kind"]][o.outcome] += 1
+                by_kind[check][h["kind"]][f"none:{ch}"][o.outcome] += 1
     labels = read_v3_labels(cfg)
     flagged = set(zip(labels["house_id"], pd.to_datetime(labels["timestamp"]).dt.tz_localize(tz)))
     rng = np.random.default_rng(seed)
@@ -215,7 +216,12 @@ def run_labelled(clean_windows: int, seed: int, window_steps: int = 8, limit: in
             "note": f"real checks on the labelled events of {cfg['name']} (the teammate's injected readings as "
                     "measured), after the threshold-learning slice; clean windows have no labelled row; the clean "
                     "cells also hold the dataset's hard negatives (normal events made to look like faults), if any",
-            "hard_negatives": {chk: {k: dict(o) for k, o in kinds.items()} for chk, kinds in sorted(by_kind.items())},
+            # the causes each hard-negative kind mimics (its `mimics` field, v3 types mapped as the fault cells are)
+            "hard_negative_mimics": {k: sorted({CELLS[t][0] for m in mimics for t in [m.strip().split(" ")[0]]
+                                                if t in CELLS})
+                                     for k, mimics in sorted({h["kind"]: h["mimics"].split("/") for h in hard}.items())},
+            "hard_negatives": {chk: {k: {cell: dict(o) for cell, o in cells.items()} for k, cells in kinds.items()}
+                               for chk, kinds in sorted(by_kind.items())},
             "rows": rows}
 
 

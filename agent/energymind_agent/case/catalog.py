@@ -46,6 +46,7 @@ class CheckSpec:
     corroborates: bool = False              # laws: a VIOLATED outcome counts the other meters as sources (ADR-9)
     cost: int = 1
     source: str = "meter"                   # what its answers read: "meter" or "calendar" (never a meter source)
+    when_open: frozenset[str] = frozenset()  # if set: worth running only while one of these causes is open
 
     def touched(self) -> frozenset[str]:
         out: set[str] = set()
@@ -159,9 +160,12 @@ def load_reasoning(path: str | Path | None = None) -> Reasoning:
                                       exception=bool(e.get("exception", False)))
         if spec["lineage"] not in ("independent", "local"):
             raise ValueError(f"{cid}: lineage must be independent or local")
+        if spec.get("source", "meter") not in ("meter", "calendar"):
+            raise ValueError(f"{cid}: source must be meter or calendar")
         checks[cid] = CheckSpec(cid, spec["lineage"], effects, channels=chans(spec.get("channels")),
                                 home_family=spec.get("home_family"), requires=spec.get("requires"),
-                                source=spec.get("source", "meter"))
+                                source=spec.get("source", "meter"),
+                                when_open=_kinds(spec.get("when_open"), groups, f"{cid}.when_open"))
     defaults = {k: tuple(v) for k, v in d["default_hypotheses"].items()}
     for k, v in defaults.items():
         _kinds(v, groups, f"default_hypotheses.{k}")

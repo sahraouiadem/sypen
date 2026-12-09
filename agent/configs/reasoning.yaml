@@ -143,10 +143,14 @@ checks:
     # house's link during the window? Measured on v4 (check_power_v4.json); its counts weigh every answer (belief).
     lineage: independent
     source: calendar          # not a meter: never planned to add an independent meter source (planner)
+    when_open: [frozen_or_dropout]   # its informative answer is rare: worth a diagnostic only against a frozen meter
     effects:
-      # MEASURED 2026-12-09: planned work read on 34 of 34 comms-maintenance hard-negative runs and on 0 of 543 labelled
-      # fault events (0 of 36 frozen_or_dropout). A perfect calendar built from those rows: it supports no fault and
-      # rules nothing out (a meter may fail during planned work; 20 % missing entries is Task 7's study)
+      # MEASURED 2026-12-09 (check_power_v4.json): planned work on 0 of 543 labelled fault events (0 of 36
+      # frozen_or_dropout). No-fault cells (check_power.yaml) = the conditional population, the hard negatives whose
+      # `mimics` names frozen_or_dropout (hn_comms_maintenance, hn_holiday_absence): planned on 17 of 29 windows per
+      # channel (all 17 comms-maintenance windows). On all clean runs: 36 of 2532 (2 from random windows overlapping
+      # a calendar entry). A perfect calendar by construction (built from the comms-maintenance rows; Task 7 measures
+      # 80 % coverage): it supports no fault and rules nothing out (a meter may fail during planned work)
       planned_maintenance: {supports: [demand_change, benign_new_load, benign_pv_ramp]}
 
 # Causes considered for the affected channels, independent of the detector's label (rule 0: a label rules nothing out).

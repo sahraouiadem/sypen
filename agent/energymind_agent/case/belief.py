@@ -18,7 +18,7 @@ import yaml
 
 import energymind_contracts as c
 
-from .catalog import REASONING
+from .catalog import CHECKS, REASONING
 
 NO_FAULT = "no_fault"
 _CONFIGS = Path(__file__).resolve().parents[2] / "configs"
@@ -118,7 +118,8 @@ def best_checks(belief: dict[str, float], candidates: list[str], channel: str | 
     now, out = _entropy(belief), []
     for chk in candidates:
         table = tables.get(chk)
-        if not table:
+        when = CHECKS[chk].when_open if chk in CHECKS else frozenset()
+        if not table or (when and not any(belief.get(k, 0) > 0 for k in when)):     # the planner's rule, the same
             continue
         cells = _cells(table)
         covered = {s: cell for s in belief if (cell := _cell(s, channel, cells))}

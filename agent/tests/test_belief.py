@@ -107,3 +107,17 @@ def test_a_check_that_covers_none_of_the_causes_is_not_ranked_first():
     b = {"frozen_or_dropout": 0.4, "transformer_overload": 0.3, NO_FAULT: 0.3}
     ranked = dict(best_checks(b, ["L16_backup_supply", "frozen_run"], "p", alpha=ALPHA))
     assert ranked.get("L16_backup_supply", 0) < ranked["frozen_run"]
+
+
+def test_planned_maintenance_weighs_no_fault_over_a_frozen_meter():
+    """Review 2026-12-09: a case comes from a flagged window, so the calendar's no-fault cell is measured on the hard
+    negatives (no-fault windows that look like faults), not on random clean windows: planned work favours no fault."""
+    b = {NO_FAULT: 0.5, "frozen_or_dropout": 0.5}
+    for ch in ("p", "v"):
+        after = update(b, "maintenance_window", "planned_maintenance", ch, alpha=ALPHA)
+        assert after[NO_FAULT] > after["frozen_or_dropout"], after
+
+
+def test_the_calendar_is_not_ranked_once_frozen_or_dropout_is_out():
+    b = {NO_FAULT: 0.5, "sensor_noise": 0.5, "frozen_or_dropout": 0.0}
+    assert "maintenance_window" not in dict(best_checks(b, ["maintenance_window", "noise_level"], "p", alpha=ALPHA))

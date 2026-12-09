@@ -87,6 +87,16 @@ def test_a_calendar_check_is_never_picked_to_add_an_independent_source():
     assert d.check_id == "neighbour_voltage_consistency"
 
 
+def test_the_calendar_is_only_eligible_while_frozen_or_dropout_is_open():
+    # its informative answer (planned work) is rare: it is worth a diagnostic only against a frozen or dropped meter
+    no_frozen = from_strings(default_hypotheses(["p"], per_phase=False))
+    no_frozen = [h for h in no_frozen if h.kind != "frozen_or_dropout"]
+    assert "maintenance_window" not in dict(candidate_checks(no_frozen, ["maintenance_window"], set(), channels=["p"]))
+    out = [h.model_copy(update={"status": "eliminated"}) if h.kind == "frozen_or_dropout" else h for h in P]
+    assert "maintenance_window" not in dict(candidate_checks(out, ["maintenance_window"], set(), channels=["p"]))
+    assert "maintenance_window" in dict(candidate_checks(P, ["maintenance_window"], set(), channels=["p"]))
+
+
 def test_single_family_that_no_check_can_split_stops():
     only_grid = from_strings(["grid_voltage_event"])
     assert plan(only_grid, ALL, used=["neighbour_voltage_consistency", "upstream_voltage_consistency"]).next_step == "stop"
