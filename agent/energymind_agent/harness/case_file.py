@@ -140,6 +140,11 @@ class CaseFile(BaseModel):
             head += ["## The model's suspect", self._lead(state)]
         if state.get("belief"):
             head += ["## The evidence weighs (estimates from measured checks)", self._weighs(state)]
+        if state.get("must_mention"):
+            # the claim check refuses an explanation that leaves one out (llm/explainer.must_mention): said up front,
+            # it saves the repair turn every case used to spend (results/agent/harness_effect_v4.md)
+            head += ["## Your explanation must name (open causes, checks that could not answer, violated laws)",
+                     ", ".join(state["must_mention"])]
         if state.get("missing"):
             head += ["## Data the system could not use", ", ".join(map(str, state["missing"][:15]))]
         if self.operator_questions:

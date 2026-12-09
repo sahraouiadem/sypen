@@ -275,3 +275,38 @@ def test_a_large_context_stays_short_and_keeps_the_causes():
          "hyps": [{"kind": "sensor_bias", "status": "open"}]}, 2500)
     section = text.split("## The house on the grid")[1].split("##")[0]
     assert len(section) <= 600 and "+34 more" in section and "sensor_bias: open" in text
+
+
+# ---------------------------------------------------------------- what the explanation must name (plan 2026-12-09 follow-up)
+def test_the_case_file_lists_what_the_explanation_must_name():
+    text = CaseFile(incident_id="I-1", brief={}).render(
+        {"must_mention": ["sensor_bias", "neighbour_pv_consistency"]}, 2500)
+    head = text.split("## Tool results")[0]
+    assert "## Your explanation must name" in head
+    assert "sensor_bias" in head and "neighbour_pv_consistency" in head
+    assert "## Your explanation must name" not in CaseFile(incident_id="I-1", brief={}).render({}, 2500)
+
+
+def test_the_model_is_shown_every_term_the_claim_check_will_require(tmp_path):
+    from doubles import PlannerLLM
+    from env import Env, planner_agent
+    from energymind_agent.llm.explainer import must_mention
+
+    class Recording(PlannerLLM):
+        seen: list[str] = []
+
+        def complete(self, messages, tools, **kw):
+            self.seen += [m["content"] for m in messages if m["role"] == "user" and "## Causes" in m["content"]][-1:]
+            return super().complete(messages, tools, **kw)
+
+    env = Env(tmp_path)
+    holder: list = []
+    llm = Recording(lambda: holder[0], proposed_action="request_inspection")
+    eng = env.engine(agent=planner_agent(lambda: holder[0], env.audit, llm=llm))
+    holder.append(eng)
+    eng.investigate(env.request)
+    st = eng.snapshot(env.thread)
+    required = must_mention(eng._inquiry(st))
+    assert "## Your explanation must name" in llm.seen[-1]
+    section = llm.seen[-1].split("## Your explanation must name")[1].split("##")[0]
+    assert required and all(term in section for term in required)

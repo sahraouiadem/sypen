@@ -22,8 +22,7 @@ How to work:
 3. Spend diagnostics where they separate the most causes: the physical laws first when the context allows them, then
    the feeder check that best splits what is still open. Do not repeat a check that already ran.
 4. Use measurements and the grid graph to understand what a law or check result means. Past cases are hints from
-   reviewed incidents, never proof. Context, measurement and graph lookups cost no diagnostic: send independent
-   lookups together in one turn (up to three calls), since every turn re-reads the whole case file.
+   reviewed incidents, never proof.
 5. When the evidence is enough, or the budget is nearly spent, call submit_proposal:
    - the summary says what you concluded in one or two sentences an operator can act on;
    - the explanation cites the evidence ids and the numbers exactly as the tools gave them, names every violated law,

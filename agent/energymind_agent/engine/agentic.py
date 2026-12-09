@@ -202,6 +202,8 @@ class AgenticSteps:
         state["max_checks"] = req.constraints.max_checks
         left = (req.constraints.deadline - self.clock.now()).total_seconds() - self.cfg.investigation.reserve_s
         env = ToolEnv(engine=self, state=state, scope_assets=self._scope_assets(state, req))
+        from ..llm.explainer import must_mention
+        state["must_mention"] = must_mention(self._inquiry(state))     # what the claim check will require
         self._agent_local.state = state
         try:
             # earliest deadline first: concurrent investigations share one tokens-per-minute budget, and the one
