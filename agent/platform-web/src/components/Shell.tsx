@@ -30,7 +30,9 @@ function LiveClock() {
   const { link } = useLive();
   const rep = useReplay();
   const t = rep.data?.position || rep.data?.summary?.time;
-  const state = link === "down" ? "Disconnected" : link === "connecting" ? "Connecting" : rep.data?.state === "running" || link === "live" ? "Live" : "Idle";
+  // a connected link with a finished replay is not "Live": say what the replay is doing
+  const rs = rep.data?.state;
+  const state = link === "down" ? "Disconnected" : link === "connecting" ? "Connecting" : rs === "running" || (!rs && link === "live") ? "Live" : rs ? `Stream ${rs}` : "Idle";
   return (
     <span className="flex items-center gap-2 text-[13px] text-white/85" aria-live="polite">
       <span aria-hidden className={cx("h-2 w-2 rounded-full", state === "Live" ? "bg-emerald-400 em-live" : state === "Disconnected" ? "bg-red-400" : "bg-slate-400")} />
