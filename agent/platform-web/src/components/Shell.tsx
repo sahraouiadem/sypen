@@ -8,6 +8,7 @@ import { isAdmin, signOut, SPACE_HOME, spaceOf, spacesOf, useMe, type Space } fr
 import { dataClock } from "@/lib/domain";
 import { cx } from "./ui";
 import Logo from "./Logo";
+import { ConsentGate } from "./Consent";
 
 const NAV: Record<Space, { label: string; href: string }[]> = {
   steg: [
@@ -99,6 +100,7 @@ export default function Shell({ children }: { children: ReactNode }) {
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-50 focus:rounded focus:bg-white focus:px-3 focus:py-2">Skip to content</a>
       <Bar space={space} name={me.display || me.role} role={me.role} />
       <main id="main" className="mx-auto max-w-[1500px] px-6 pb-16 pt-6">{children}</main>
+      {space === "customer" && me.role === "client" && <ConsentGate />}
       <footer className="mx-auto max-w-[1500px] px-6 pb-8 text-[12px] text-muted">
         EnergyMind trust layer for a smart-metered neighbourhood. Simulated SimBench feeder adapted to Tunisia, injected anomalies: not field results.
       </footer>

@@ -153,6 +153,18 @@ def _url(settings, port: dict) -> str | None:
     return v if isinstance(v, str) else None
 
 
+def hide_power(x, refused: set):
+    """The stream's live figures without the consumption of the houses whose customer refused STEG's view."""
+    if not refused:
+        return x
+    if isinstance(x, list):
+        return [hide_power(v, refused) for v in x]
+    if isinstance(x, dict):
+        return {k: ({h: p for h, p in v.items() if h not in refused} if k == "power_kw" and isinstance(v, dict)
+                    else hide_power(v, refused)) for k, v in x.items()}
+    return x
+
+
 def build_router(engine, store, audit, settings, require, ports, cfg_path: str | None = None,
                  scope=None, bus=None, role_of=None, record_outcome=None, vault=None, clock=None) -> APIRouter:
     pcfg = load_platform_config(cfg_path or settings.platform_config_path)
@@ -359,7 +371,14 @@ def build_router(engine, store, audit, settings, require, ports, cfg_path: str |
     # ---------------- measured series for the charts (the window ends at the live replay clock) ----------------
     @r.get("/v1/platform/houses/{house}/series", dependencies=see)
     def house_series_route(house: str, hours: int | None = None):
+        # the customer's own answer: a refusal hides their consumption here (detection reads the meter, not this route)
+        if store.consent(house)["status"] == "refused":
+            raise HTTPException(403, f"the customer of {house} refused to let STEG view their consumption")
         return house_series(ports, scope, settings, clock, pcfg, house, hours)
+
+    @r.get("/v1/platform/houses/{house}/consent", dependencies=see)
+    def house_consent(house: str):
+        return store.consent(house)
 
     @r.get("/v1/platform/transformer/series", dependencies=see)
     def transformer_series_route(hours: int | None = None, house: str | None = None):
@@ -655,7 +674,7 @@ def build_router(engine, store, audit, settings, require, ports, cfg_path: str |
 
     @r.get("/v1/platform/replay", dependencies=see)
     def replay_status():
-        return _replay("GET", "/v1/replay")
+        return hide_power(_replay("GET", "/v1/replay"), store.refused_houses())
 
     @r.post("/v1/platform/replay/start", dependencies=read)
     def replay_start(body: dict):

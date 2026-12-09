@@ -58,6 +58,8 @@ CREATE TABLE IF NOT EXISTS customer_replies (
 CREATE TABLE IF NOT EXISTS customer_requests (
   request_id TEXT PRIMARY KEY, house TEXT NOT NULL, subject TEXT NOT NULL, text TEXT NOT NULL, status TEXT NOT NULL,
   created_at TEXT NOT NULL, reply TEXT NOT NULL DEFAULT '', replied_at TEXT, replied_by TEXT);
+CREATE TABLE IF NOT EXISTS customer_consent (
+  house TEXT PRIMARY KEY, granted INTEGER NOT NULL, at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS customer_equipment (
   item_id TEXT PRIMARY KEY, house TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, power_w REAL NOT NULL,
   hours_per_day REAL NOT NULL, created_at TEXT NOT NULL);
@@ -459,6 +461,20 @@ class Store:
                          + (f" WHERE {' AND '.join(where)}" if where else "") + " ORDER BY created_at DESC, request_id",
                          [v for v in (house, status) if v])
         return [dict(zip(self._REQ_COLS, r)) for r in rows]
+
+    # ---- whether a customer lets STEG look at their consumption (the latest answer; the audit keeps every one) ----
+    def consent_set(self, house: str, granted: bool, now_iso: str) -> None:
+        with self._tx() as db:
+            db.execute("INSERT INTO customer_consent VALUES (?,?,?) ON CONFLICT(house) DO UPDATE SET granted=excluded.granted, "
+                       "at=excluded.at", (house, int(granted), now_iso))
+
+    def refused_houses(self) -> set[str]:
+        return {r[0] for r in self._all("SELECT house FROM customer_consent WHERE granted=0")}
+
+    def consent(self, house: str) -> dict:
+        row = self._one("SELECT granted, at FROM customer_consent WHERE house=?", (house,))
+        return {"house": house, "status": ("granted" if row[0] else "refused") if row else "unanswered",
+                "at": row[1] if row else None}
 
     # ---- the equipment a customer declares for their own house (their words, used for estimates only) ----
     _EQ_COLS = ["item_id", "house", "kind", "name", "power_w", "hours_per_day", "created_at"]

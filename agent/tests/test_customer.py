@@ -512,3 +512,36 @@ def test_a_customer_sees_one_alert_per_incident_its_newest_version(with_case):
     # the old version still opens from an old link, and the report counts the incident once
     assert with_case.get(f"/v1/customer/messages/{first}", headers=ME).status_code == 200
     assert [c["id"] for c in with_case.get("/v1/customer/report", headers=ME).json()["cases"]] == [newest]
+
+
+# ---------------- consent: the customer says whether STEG may look at their consumption ----------------
+def test_consent_starts_unanswered_and_is_recorded_with_its_time(client):
+    assert client.get("/v1/customer/consent", headers=ME).json() == {"house": HOUSE, "status": "unanswered", "at": None}
+    r = client.post("/v1/customer/consent", json={"granted": True}, headers=ME)
+    assert r.status_code == 200 and r.json()["status"] == "granted" and r.json()["at"]
+    assert client.get("/v1/customer/consent", headers=THEM).json()["status"] == "unanswered"      # per house
+    assert client.get(f"/v1/platform/houses/{HOUSE}/consent", headers=OPR).json()["status"] == "granted"
+    events = [e for e in client.get("/v1/platform/events", headers=OPR).json()["events"] if e["type"] == "customer_consent"]
+    assert [(e["house"], e["granted"]) for e in events] == [(HOUSE, True)]
+
+
+def test_a_refusal_hides_my_consumption_from_steg_until_i_change_my_mind(client):
+    assert client.get(f"/v1/platform/houses/{HOUSE}/series?hours=3", headers=OPR).status_code == 200
+    client.post("/v1/customer/consent", json={"granted": False}, headers=ME)
+    r = client.get(f"/v1/platform/houses/{HOUSE}/series?hours=3", headers=OPR)
+    assert r.status_code == 403 and "refused" in r.json()["detail"]
+    assert client.get(f"/v1/platform/houses/{OTHER}/series?hours=3", headers=OPR).status_code == 200
+    assert client.get("/v1/customer/series?hours=3", headers=ME).status_code == 200             # always my own
+    client.post("/v1/customer/consent", json={"granted": True}, headers=ME)
+    assert client.get(f"/v1/platform/houses/{HOUSE}/series?hours=3", headers=OPR).status_code == 200
+    assert client.post("/v1/customer/consent", json={"granted": True}, headers=OPR).status_code == 403
+
+
+def test_a_refused_house_is_dropped_from_every_live_power_figure():
+    from energymind_agent.service.platform import hide_power
+    live = {"summary": {"power_kw": {"H12": 1.2, "H99": 0.4}, "flagged": ["H12"]},
+            "strip": [{"power_kw": {"H12": 1.0, "H99": 0.3}}, {"power_kw": {}}]}
+    out = hide_power(live, {"H12"})
+    assert out["summary"]["power_kw"] == {"H99": 0.4} and out["summary"]["flagged"] == ["H12"]
+    assert [s["power_kw"] for s in out["strip"]] == [{"H99": 0.3}, {}]
+    assert hide_power(live, set()) is live

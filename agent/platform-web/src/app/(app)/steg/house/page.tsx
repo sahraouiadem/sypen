@@ -24,12 +24,18 @@ function HouseDecision({ r }: { r: Incident }) {
     </div>
   );
 }
-import { houseName } from "@/lib/words";
+import { ago, houseName } from "@/lib/words";
+import { Chip } from "@/components/ui";
+
+const CONSENT: Record<string, [string, "ok" | "warn" | undefined]> = {
+  granted: ["Customer authorised STEG to view this consumption", "ok"], refused: ["Customer refused: consumption hidden", "warn"],
+  unanswered: ["Customer has not answered the authorisation yet", undefined] };
 
 function House() {
   const h = useSearchParams().get("h") ?? "";
   const s = useGet<Series>(h ? `/v1/platform/houses/${encodeURIComponent(h)}/series?hours=48` : null, { refetchMs: 20000 });
   const inc = useGet<Incident[]>("/v1/platform/incidents", { refetchMs: 15000 });
+  const consent = useGet<{ status: string; at: string | null }>(h ? `/v1/platform/houses/${encodeURIComponent(h)}/consent` : null, { refetchMs: 30000 });
   const rep = useReplay();
   const mine = useMemo(() => (inc.data ?? []).filter((r) => r.node === h || r.nodes?.includes(h)), [inc.data, h]);
   // the case a person should look at first: one waiting for approval, else the newest decided one without a recorded cause
@@ -51,6 +57,7 @@ function House() {
         right={<div className="grid w-[420px] grid-cols-2 gap-3"><Kpi label="Power now" value={now == null ? "n/a" : kw(now)} sub={now == null ? "no live reading" : "live feeder step"} />
           <Kpi label="Cases on this house" value={inc.data ? mine.length : "n/a"} tone={mine.some((r) => r.state === "awaiting_approval") ? "warn" : undefined} /></div>} />
       <div className="space-y-5">
+        {consent.data && <p className="flex items-center gap-2 text-[13px]"><Chip tone={CONSENT[consent.data.status]?.[1]}>{CONSENT[consent.data.status]?.[0] ?? consent.data.status}</Chip>{consent.data.at && <span className="text-muted">answered {ago(consent.data.at) || "just now"}</span>}</p>}
         {toDecide && <HouseDecision r={toDecide} />}
         <Card>
           <CardHead title="Consumption" note={power ? "last 48 h" : ""} right={<span>kW</span>} />

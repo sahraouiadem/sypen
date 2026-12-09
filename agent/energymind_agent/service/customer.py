@@ -28,6 +28,10 @@ class ReplyIn(BaseModel):
     comment: str = Field(default="", max_length=5000)
 
 
+class ConsentIn(BaseModel):
+    granted: bool
+
+
 class EquipmentIn(BaseModel):
     kind: str = Field(min_length=1, max_length=40)
     name: str = Field(min_length=1, max_length=80)
@@ -248,6 +252,17 @@ def build_router(engine, store, audit, settings, ports, scope, clock, identity, 
         audit.append({"type": "customer_reply", "incident_id": row["incident_id"], "house": house,
                       "agree": body.agree, "comment_chars": len(body.comment)})
         return reply_of(row["incident_id"], house)
+
+    # ---------------- consent: may STEG look at my consumption? ----------------
+    @r.get("/v1/customer/consent")
+    def my_consent(house: str = Depends(mine)):
+        return store.consent(house)
+
+    @r.post("/v1/customer/consent")
+    def set_consent(body: ConsentIn, house: str = Depends(mine)):
+        store.consent_set(house, body.granted, clock.now().isoformat())
+        audit.append({"type": "customer_consent", "house": house, "granted": body.granted})
+        return store.consent(house)
 
     # ---------------- my equipment: what I declare, for my own estimates ----------------
     @r.get("/v1/customer/equipment")

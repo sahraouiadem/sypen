@@ -2,6 +2,7 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useMemo, useState } from "react";
+import { ConsentCard } from "@/components/Consent";
 import TimeChart from "@/components/TimeChart";
 import { Async, Card, CardHead, Chip, Kpi, Seg, Unavailable } from "@/components/ui";
 import type { Home, Messages, Series } from "@/lib/customer";
@@ -95,6 +96,7 @@ export default function MyHome() {
         );
       }}</Async>
       <Consumption />
+      <ConsentCard />
     </div>
   );
 }
