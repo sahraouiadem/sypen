@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { KindChip } from "@/components/Alerts";
 import { ActionCard, Checked, KindCards, TONE, UNIT, Who } from "@/components/CaseParts";
+import DecisionPanel from "@/components/DecisionPanel";
 import { Async, Btn, Card, CardHead, Chip, ConfidenceBar, Crumbs, cx } from "@/components/ui";
 import { ApiError, post, why } from "@/lib/api";
 import { familyOf, headline, kindOf, phaseOf, type Kind } from "@/lib/domain";
@@ -136,28 +137,6 @@ function Shap({ d }: { d: Detail }) {
   );
 }
 
-function Ask({ id }: { id: string }) {
-  const qc = useQueryClient();
-  const [q, setQ] = useState(""), [note, setNote] = useState<Note>(null);
-  async function go(ev: React.FormEvent) {
-    ev.preventDefault();
-    if (!q.trim()) return;
-    try {
-      const r = await post<{ incident_version: number }>(`/v1/investigations/${encodeURIComponent(id)}/questions`, { question: q.trim() });
-      setNote({ ok: true, text: `The agent opens version ${r.incident_version} with your question.` });
-      setQ(""); refresh(qc);
-    } catch (e) { setNote({ ok: false, text: e instanceof ApiError && e.status === 403 ? "Asking needs the STEG operator key." : why(e) }); }
-  }
-  return (
-    <form onSubmit={go} className="flex items-center gap-2 rounded-xl border border-line bg-white p-3 shadow-card">
-      <label htmlFor="ask" className="sr-only">Question for the agent</label>
-      <input id="ask" value={q} onChange={(e) => setQ(e.target.value)} maxLength={500} placeholder="Ask the agent about this case" className="min-w-0 flex-1 rounded-lg border border-line px-3 py-2 text-[13.5px] outline-none focus:border-brand" />
-      <Btn variant="primary" disabled={!q.trim()}>Ask</Btn>
-      {note && <span role="status" className={cx("text-[12.5px]", note.ok ? "text-ok" : "text-danger")}>{note.text}</span>}
-    </form>
-  );
-}
-
 export default function CaseView({ id }: { id: string }) {
   const me = useMe();
   const enc = encodeURIComponent(id);
@@ -225,6 +204,7 @@ export default function CaseView({ id }: { id: string }) {
           </div>
 
           <div className="mt-5 space-y-5">
+            <DecisionPanel id={id} det={det} canDecide={canDecide} />
             <div className="grid grid-cols-2 gap-5"><Checked d={det} /><Who d={det} a={a.data} /></div>
             {p?.hypotheses?.length ? (
               <Card>
@@ -253,7 +233,6 @@ export default function CaseView({ id }: { id: string }) {
             <div className="grid grid-cols-2 gap-5"><RecordCause d={det} id={id} /><CustomerAnswer d={det} /></div>
             <Timeline d={det} t={t.data} />
             <Shap d={det} />
-            {canDecide && <Ask id={id} />}
           </div>
         </>
       );

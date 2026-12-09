@@ -1,12 +1,29 @@
 "use client";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useMemo } from "react";
+import Link from "next/link";
 import { CaseRow } from "@/components/CaseHistory";
+import DecisionPanel from "@/components/DecisionPanel";
+import { headline } from "@/lib/domain";
+import { useMe } from "@/lib/session";
+import type { Detail } from "@/lib/types";
 import TimeChart from "@/components/TimeChart";
 import { Async, Card, CardHead, Crumbs, Kpi, PageTitle, Unavailable } from "@/components/ui";
 import { kw } from "@/lib/domain";
 import { useGet, useReplay } from "@/lib/hooks";
 import type { Incident, Series } from "@/lib/types";
+
+/** The case of this house that waits for a person: decided on the house page too. */
+function HouseDecision({ r }: { r: Incident }) {
+  const me = useMe();
+  const d = useGet<Detail>(`/v1/platform/incidents/${encodeURIComponent(r.investigation_id)}`, { refetchMs: 10000 });
+  return (
+    <div>
+      <p className="mb-2 text-[13px] text-muted">Latest case on this house: <b className="text-ink">{headline(r)}</b> · <Link className="text-brand hover:underline" href={`/steg/case/?id=${encodeURIComponent(r.investigation_id)}`}>open the full case</Link></p>
+      <Async q={d} what="the case">{(det) => <DecisionPanel id={r.investigation_id} det={det} canDecide={["operator", "ops", "admin"].includes(me?.role ?? "")} />}</Async>
+    </div>
+  );
+}
 import { houseName } from "@/lib/words";
 
 function House() {
@@ -15,6 +32,9 @@ function House() {
   const inc = useGet<Incident[]>("/v1/platform/incidents", { refetchMs: 15000 });
   const rep = useReplay();
   const mine = useMemo(() => (inc.data ?? []).filter((r) => r.node === h || r.nodes?.includes(h)), [inc.data, h]);
+  // the case a person should look at first: one waiting for approval, else the newest decided one without a recorded cause
+  const toDecide = useMemo(() => mine.find((r) => r.state === "awaiting_approval")
+    ?? mine.find((r) => r.state === "closed" && r.proposal_status && !r.cause_recorded), [mine]);
   const d = s.data;
   const power = (d?.main_kw ?? []).length ? { label: "Main meter", values: d!.main_kw, color: "#1d5fd1", fill: true } : null;
   const mainLines = useMemo(() => (d ? [{ label: "Main meter", values: d.main_kw, color: "#1d5fd1", fill: true },
@@ -31,6 +51,7 @@ function House() {
         right={<div className="grid w-[420px] grid-cols-2 gap-3"><Kpi label="Power now" value={now == null ? "n/a" : kw(now)} sub={now == null ? "no live reading" : "live feeder step"} />
           <Kpi label="Cases on this house" value={inc.data ? mine.length : "n/a"} tone={mine.some((r) => r.state === "awaiting_approval") ? "warn" : undefined} /></div>} />
       <div className="space-y-5">
+        {toDecide && <HouseDecision r={toDecide} />}
         <Card>
           <CardHead title="Consumption" note={power ? "last 48 h" : ""} right={<span>kW</span>} />
           <div className="p-4"><Async q={s} what="the house readings">{() => <TimeChart t={d!.t} lines={mainLines} unit="kW" height={230} />}</Async></div>
