@@ -60,9 +60,13 @@ def render(inq: Inquiry, language: str = "fr", *, rel_tol: float | None = None) 
         ch = x.check
         unit = f" {ch.unit}" if ch.unit and ch.unit != "1" else ""
         g = lambda v: "-" if v is None else f"{v:g}"        # noqa: E731 - a law the physics could not size (nan on the wire)
-        lines.append(t["law"].format(law=x.law_id, status=status_word.get(x.status, x.status),
-                                     eid=inq.law_evidence_id, obs=g(ch.observed), lo=g(ch.expected_lo),
-                                     hi=g(ch.expected_hi), unit=unit))
+        if ch.observed is None and ch.expected_lo is None and ch.expected_hi is None:
+            lines.append(t["law_unsized"].format(law=x.law_id, status=status_word.get(x.status, x.status),
+                                                 eid=inq.law_evidence_id))
+        else:
+            lines.append(t["law"].format(law=x.law_id, status=status_word.get(x.status, x.status),
+                                         eid=inq.law_evidence_id, obs=g(ch.observed), lo=g(ch.expected_lo),
+                                         hi=g(ch.expected_hi), unit=unit))
         allowed += [v for v in (ch.observed, ch.expected_lo, ch.expected_hi) if v is not None]
         claims.append(c.Claim(claim=f"{x.law_id}: {x.status}"[:300], evidence_id=inq.law_evidence_id,
                               values=[c.CitedValue(name="observed", value=ch.observed, unit=ch.unit or "")]
@@ -96,7 +100,7 @@ def render(inq: Inquiry, language: str = "fr", *, rel_tol: float | None = None) 
     if inq.missing:
         lines.append(t["missing"].format(items=", ".join(inq.missing)))
     if inq.stop_reason:
-        lines.append(t["stop"].format(reason=inq.stop_reason))
+        lines.append(t["stop"].format(reason=(t.get("stop_reasons") or {}).get(inq.stop_reason, inq.stop_reason)))
     text = "\n".join(lines)[:2000]
     ok = not check_text(text, allowed, rel_tol=rel_tol)
     return c.Explanation(text=text, language=language, claims=claims, generator="template",

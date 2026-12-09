@@ -163,3 +163,23 @@ def test_when_the_model_runs_out_of_quota_mid_case_the_fallback_still_reports_th
     assert "L7_voltage_sensitivity" in res.proposal.explanation.text
     assert any(x.check_id == "law_screen" for x in res.proposal.checks_run)
     assert c.proposal_violations(res.proposal, env.request) == []
+
+
+def test_a_case_the_watchdog_closes_still_reports_the_work_done_before_the_worker_died(tmp_path):
+    """The deadline fallback, like the quota one, keeps the laws already screened in its explanation and checks_run."""
+    from energymind_agent.engine import SimulatedCrash
+    from test_reliability import CrashOnce
+
+    env = Env(tmp_path, label="physical_event", conf=0.9, channels=())
+    laws = Laws([_law("L7_voltage_sensitivity", "verified", observed=1.2, meters=("meter:H12", "meter:J1"))])
+    try:
+        env.engine(crash=CrashOnce("before:propose"), node_context=Ctx(FULL), laws=laws).investigate(env.request)
+    except SimulatedCrash:
+        pass                                            # the worker died after its diagnostics, before proposing
+    assert laws.calls
+    env.clock.advance(3600)
+    assert env.engine(node_context=Ctx(FULL), laws=laws).watchdog_tick() == 1
+    p = env.engine().resource(env.thread).proposal
+    assert p.status == "fallback" and p.escalation_reason == "deadline"
+    assert "L7_voltage_sensitivity" in p.explanation.text
+    assert any(x.check_id == "law_screen" for x in p.checks_run)

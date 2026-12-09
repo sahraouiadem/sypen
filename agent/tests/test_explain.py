@@ -115,3 +115,20 @@ def test_an_undecided_check_says_why_without_its_internal_figure(lang):
     e = render(inq, lang)
     assert "the suspect's own deviation is below what this check can see" in e.text
     assert "gate" not in e.text and check_text(e.text, allowed=[0.45]) == []
+
+
+@pytest.mark.parametrize("lang", ["fr", "en", "ar"])
+@pytest.mark.parametrize("why", ["tool_failure", "deadline", "budget_exhausted"])
+def test_why_an_investigation_stopped_is_said_in_words_not_a_code(lang, why):
+    inq = make_inq()
+    inq.stop_reason = why
+    assert why not in render(inq, lang).text
+
+
+@pytest.mark.parametrize("lang", ["fr", "en", "ar"])
+def test_a_law_the_physics_could_not_size_is_said_so_not_printed_as_dashes(lang):
+    from test_law_screen import _law
+    inq = make_inq()
+    inq.law_results, inq.law_evidence_id = [_law("L6_branch_kvl", "violated", observed=None, lo=None, hi=None)], "E93"
+    line = next(l for l in render(inq, lang).text.splitlines() if "L6_branch_kvl" in l)
+    assert " - " not in line and "E93" in line

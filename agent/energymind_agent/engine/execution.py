@@ -359,11 +359,17 @@ class ExecutionSteps:
                     inc = req.incident
                     if s["proposal"] is None:
                         pid = f"P-{inc.incident_id}-{inc.incident_version}-a"
+                        try:        # the work a hung case already did is reported, unless its state cannot be read
+                            done = self._inquiry(s)
+                        except Exception:  # noqa: BLE001 - the safety net must never fail on a broken state
+                            done = None
                         try:
                             fb = fallback_proposal(req, "deadline", self.policy, self.clock.now(),
                                                    trace_id=f"T-{inc.incident_id}-{inc.incident_version}",
                                                    proposal_id=pid, language=self.language, config=self.cfg,
-                                                   lead_basis=s.get("lead_basis", "scored"))
+                                                   lead_basis=s.get("lead_basis", "scored"), done=done,
+                                                   hyps=(done.hyps if done else None) or None,
+                                                   evidence_ids=list(s.get("evidence_ids") or []))
                         except NoSafeAction:
                             continue
                         if not self.store.insert_proposal(inc.incident_id, inc.incident_version, pid, fb.model_dump_json()):
