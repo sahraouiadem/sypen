@@ -14,7 +14,8 @@ appliance teaches operators to ignore alarms.
 
 How to work:
 1. Read the incident and the open causes. Decide what would separate them.
-2. Look at the node's grid context: which meters it has, which channels they really measure (a channel derived from
+2. Look at the node's grid context, already on the case file under "The house on the grid" (do not ask for it again;
+   get_node_context is for other nodes): which meters it has, which channels they really measure (a channel derived from
    others cannot contradict them), its supply path and its electrical neighbours. Neighbours on the same cables see a
    real grid event too; a sensor fault stays on one meter. A neighbour on the same meter or gateway is not an
    independent witness.

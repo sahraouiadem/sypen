@@ -117,7 +117,15 @@
    },
    "agent_concluded": 4,
    "agent_unavailable": 1,
-   "llm_calls_p50": 8.5
+   "llm_calls_p50": 8.5,
+   "tokens_p50": 32980.0,
+   "turns_p50": 8.0,
+   "error_kinds": {
+    "error": 5,
+    "timeout": 1,
+    "unsupported": 10
+   },
+   "unsupported_share": 0.909
   },
   "agent_concluded_only": {
    "unit": "investigated houses (one per event)",
@@ -158,7 +166,15 @@
    },
    "agent_concluded": 4,
    "agent_unavailable": 0,
-   "llm_calls_p50": 8.5
+   "llm_calls_p50": 8.5,
+   "tokens_p50": 35013.5,
+   "turns_p50": 8.5,
+   "error_kinds": {
+    "error": 4,
+    "timeout": 1,
+    "unsupported": 8
+   },
+   "unsupported_share": 0.889
   }
  },
  "rows": {
@@ -310,7 +326,16 @@
     "seconds": 414.0,
     "errors": 1,
     "agent_concluded": true,
-    "llm_calls": 9
+    "llm_calls": 9,
+    "tokens": 37047,
+    "turns": 9,
+    "checks": 3,
+    "unsupported": 3,
+    "error_kinds": {
+     "error": 1,
+     "timeout": 1,
+     "unsupported": 3
+    }
    },
    {
     "event": 1,
@@ -337,7 +362,15 @@
     "seconds": 509.0,
     "errors": 1,
     "agent_concluded": true,
-    "llm_calls": 10
+    "llm_calls": 10,
+    "tokens": 49323,
+    "turns": 10,
+    "checks": 2,
+    "unsupported": 2,
+    "error_kinds": {
+     "error": 1,
+     "unsupported": 2
+    }
    },
    {
     "event": 2,
@@ -364,7 +397,15 @@
     "seconds": 635.0,
     "errors": 1,
     "agent_concluded": true,
-    "llm_calls": 8
+    "llm_calls": 8,
+    "tokens": 32980,
+    "turns": 8,
+    "checks": 2,
+    "unsupported": 1,
+    "error_kinds": {
+     "error": 1,
+     "unsupported": 1
+    }
    },
    {
     "event": 3,
@@ -391,7 +432,15 @@
     "seconds": 215.0,
     "errors": 1,
     "agent_concluded": true,
-    "llm_calls": 8
+    "llm_calls": 8,
+    "tokens": 32448,
+    "turns": 8,
+    "checks": 2,
+    "unsupported": 2,
+    "error_kinds": {
+     "error": 1,
+     "unsupported": 2
+    }
    },
    {
     "event": 4,
@@ -421,7 +470,15 @@
     "seconds": 540.0,
     "errors": 4,
     "agent_concluded": false,
-    "llm_calls": 5
+    "llm_calls": 5,
+    "tokens": 18744,
+    "turns": 5,
+    "checks": 2,
+    "unsupported": 2,
+    "error_kinds": {
+     "error": 1,
+     "unsupported": 2
+    }
    }
   ]
  }

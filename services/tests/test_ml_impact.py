@@ -32,6 +32,38 @@ def resource(live, actions=(), pending=False, status="unresolved"):
                          "proposed_actions": [{"action": a, "action_hash": f"sha-{a}"} for a in actions]}}
 
 
+def test_effort_is_read_from_the_agent_trace():
+    trace = [
+        {"type": "agent_turn", "tokens": 3000, "tool": "get_node_context"},
+        {"type": "agent_turn", "tokens": 3500, "tool": "run_check"},
+        {"type": "tool_call", "tool": "run_supported_check", "status": "unsupported",
+         "error": "check could not be evaluated"},
+        {"type": "tool_call", "tool": "evaluate_laws", "status": "timeout", "error": "POST /v1/laws/evaluate: timeout"},
+        {"type": "agent_turn", "tokens": 0, "tool": "submit_proposal"},
+    ]
+    e = m.effort(trace)
+    assert e["tokens"] == 6500 and e["turns"] == 2       # a turn with 0 tokens is a second call of the same reply
+    assert e["checks"] == 1 and e["unsupported"] == 1
+    assert e["error_kinds"] == {"unsupported": 1, "timeout": 1}
+
+
+def test_effort_without_an_llm_is_unknown_not_zero():
+    e = m.effort([{"type": "tool_call", "tool": "run_supported_check", "status": "ok"}])
+    assert e["tokens"] is None and e["turns"] is None and e["checks"] == 1
+
+
+def test_the_summary_reports_effort_over_the_agent_rows():
+    lab = labels([("2018-11-02 10:00", "house_01", "localized_grid_outage")])
+    trace = [{"type": "agent_turn", "tokens": 4000},
+             {"type": "tool_call", "tool": "run_supported_check", "status": "unsupported"},
+             {"type": "tool_call", "tool": "run_supported_check", "status": "ok"}]
+    ev = {**event(["house_01"], [verdict("house_01", "physical_event", 0.99)], resource([("outage", "supported")])),
+          "case": {"trace": trace}}
+    s = m.summarise(m.score_events([ev], lab, TZ, TH))["agent"]
+    assert s["tokens_p50"] == 4000 and s["turns_p50"] == 1 and s["unsupported_share"] == 0.5
+    assert s["error_kinds"] == {"unsupported": 1}
+
+
 def test_the_phase1_rule_repairs_a_confident_measurement_verdict():
     assert m.phase1_actions("measurement_problem", 0.95, TH) == ["quarantine_channel"]
     assert m.phase1_actions("measurement_problem", 0.8, TH) == ["advisory_estimate", "flag_sample"]

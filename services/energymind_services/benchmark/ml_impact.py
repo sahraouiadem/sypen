@@ -121,8 +121,23 @@ def score_events(events: list[dict], labels: pd.DataFrame, tz: str, th: dict) ->
             "seconds": ev.get("seconds"), "errors": len(ev.get("errors") or []),
             # sypen: did the LLM agent conclude, or did the case fall back (no key, quota or deadline)?
             "agent_concluded": bool(prop) and not str(res.get("error") or "").startswith("agent unavailable"),
-            "llm_calls": res.get("llm_calls_used")})
+            "llm_calls": res.get("llm_calls_used"), **effort(((ev.get("case") or {}).get("trace")) or [])})
     return rows
+
+
+def effort(trace: list[dict]) -> dict:
+    """What one investigation spent, from its audit trace. A reply's tokens sit on its first call only, so a turn is an
+    agent_turn with tokens; no turn at all means no LLM ran (unknown, not zero)."""
+    turns = [e for e in trace if e.get("type") == "agent_turn" and e.get("tokens")]
+    calls = [e for e in trace if e.get("type") == "tool_call"]
+    checks = [e for e in calls if e.get("tool") == "run_supported_check"]
+    kinds: dict[str, int] = {}
+    for e in calls:
+        if e.get("status", "ok") != "ok":
+            kinds[e["status"]] = kinds.get(e["status"], 0) + 1
+    return {"tokens": sum(e["tokens"] for e in turns) if turns else None, "turns": len(turns) or None,
+            "checks": len(checks), "unsupported": sum(e.get("status") == "unsupported" for e in checks),
+            "error_kinds": kinds}
 
 
 def _rate(xs) -> float | None:
@@ -165,6 +180,14 @@ def summarise(rows: dict[str, list[dict]]) -> dict:
             out[arm]["agent_concluded"] = len(done)
             out[arm]["agent_unavailable"] = len(rs) - len(done)
             out[arm]["llm_calls_p50"] = float(np.percentile(calls, 50)) if calls else None
+            p50 = lambda k: float(np.percentile(v, 50)) if (v := [r[k] for r in rs if r.get(k)]) else None  # noqa: E731
+            checks = sum(r.get("checks", 0) for r in rs)
+            kinds: dict[str, int] = {}
+            for r in rs:
+                for k, n in (r.get("error_kinds") or {}).items():
+                    kinds[k] = kinds.get(k, 0) + n
+            out[arm].update(tokens_p50=p50("tokens"), turns_p50=p50("turns"), error_kinds=kinds,
+                            unsupported_share=round(sum(r.get("unsupported", 0) for r in rs) / checks, 3) if checks else None)
             if done and len(done) < len(rs):        # the same metrics on the cases the agent itself concluded
                 out["agent_concluded_only"] = summarise({"agent": done})["agent"]
     return out
