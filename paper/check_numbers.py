@@ -180,6 +180,7 @@ N.update({
     "card_ledger_trigger": (SQL, lambda: md_has(SQL, r"CREATE OR REPLACE TRIGGER ledger_append_only BEFORE UPDATE OR DELETE ON noosphere\.ledger"), True, 0, "the database refuses UPDATE and DELETE on the ledger"),
     "card_approvers": ("knowledge/energymind_knowledge/vault.py", lambda: md_has("knowledge/energymind_knowledge/vault.py", r'APPROVER_ROLES = \("client", "operator"\)'), True, 0, "only a client or a STEG operator approves a card"),
     "tb_scenarios": ("services/energymind_services/data/testbed.py", lambda: len(re.findall(r'^    Spec\("S\d"', (ROOT / "services/energymind_services/data/testbed.py").read_text(encoding="utf-8"), re.M)), 8, 0, "scenarios of the jury testbed"),
+    "tb_min_gap_days": ("services/energymind_services/data/testbed.py", lambda: md_has("services/energymind_services/data/testbed.py", r"MIN_SCENARIO_GAP = pd.Timedelta\(days=4, hours=12\)"), True, 0, "testbed scenarios at least 4.5 days apart"),
     "tb_history_days": ("services/energymind_services/data/testbed.py", lambda: md_has("services/energymind_services/data/testbed.py", r"HISTORY_DAYS = 28"), True, 0, "28 days of history before each testbed block"),
     "tb_truth_role": ("scripts/db/testbed.sql", lambda: md_has("scripts/db/testbed.sql", r"GRANT SELECT ON ALL TABLES IN SCHEMA testbed_truth TO em_inspector"), True, 0, "only em_inspector reads the testbed answer key"),
 })
