@@ -1,0 +1,101 @@
+# Session 6 handoff (2026-12-10): jury demo data, fixes, demo video
+
+Branch `phase2`, last commit `ac77b8e`. Nothing pushed.
+
+## Start the platform after a reboot
+
+1. Start **Docker Desktop** and wait until it says it is running (`scripts\up.ps1` fails with
+   "is Docker Desktop running?" otherwise).
+2. From `C:\Users\sahra\sypen`: `powershell -ExecutionPolicy Bypass -File scripts\up.ps1`
+3. Open http://127.0.0.1:8000/platform/ and sign in with a key.
+
+## Accounts (sign-in is by key, no username or password)
+
+The keys are in `agent/.stack.env`; copy the value after `=`.
+
+| Who | Key |
+|---|---|
+| STEG operator | `OPERATOR_KEY` |
+| Client House 01 (no solar, no battery) | `CUSTOMER_KEY_1` |
+| Client House 02 (solar + battery) | `CUSTOMER_KEY_2` |
+| Client House 03 (no solar) | `CUSTOMER_KEY_3` |
+| Technical manager | `TECH_MANAGER_KEY` |
+| Admin | `ADMIN_KEY` |
+
+## Jury demo data (ready cases, already explained by the AI)
+
+The database already holds finished cases with an LLM explanation, so the demo does not depend on Groq
+being fast during the presentation. Show these (Cases page, or `/platform/steg/case/?id=<id>`):
+
+| House | Case | State |
+|---|---|---|
+| House 01 (showcase: sensor bias, diagnosis approved by the operator, visible to the client) | `INV-INC-FDR-1.run-6da9ce71f2-15-0223-1` | superseded (client sees it) |
+| House 01 | `INV-INC-FDR-1.run-0c59da31ca-14-0199-1` | closed |
+| House 02 (solar + battery) | `INV-INC-FDR-1.run-6da9ce71f2-18-0226-1` | awaiting approval |
+| House 03 | `INV-INC-FDR-1.run-0c59da31ca-9-0194-1` | closed |
+| House 04 | `INV-INC-FDR-1.run-6da9ce71f2-16-0224-1` | awaiting approval |
+| House 06 | `INV-INC-FDR-1.run-0c59da31ca-8-0193-8` | closed |
+| House 09 | `INV-INC-FDR-1.run-6da9ce71f2-29-0237-1` | awaiting approval |
+| House 10 | `INV-INC-FDR-1.run-6da9ce71f2-20-0228-2` | awaiting approval |
+| House 11 | `INV-INC-FDR-1.run-6da9ce71f2-13-0221-1` | awaiting approval |
+| House 12 | `INV-INC-FDR-1.run-6da9ce71f2-34-0242-1` | awaiting approval |
+
+The data lives in the Docker volumes (`pg-data`, `neo4j-data`, `qdrant-data`) and in `agent/data/stack`.
+A reboot keeps both. **Backup** taken with the platform stopped, in `demo-video/demo-data/` (git-ignored):
+
+- `postgres.dump`: the investigation checkpoints (`pg_dump -Fc`).
+- `stack/`: a copy of `agent/data/stack` (594 MB).
+
+Restore, if a test run spoils the demo state (platform stopped, Docker running). From Git Bash in
+`C:\Users\sahra\sypen` (PowerShell would mangle the binary redirect):
+
+```bash
+robocopy 'C:\Users\sahra\sypen\demo-video\demo-data\stack' 'C:\Users\sahra\sypen\agent\data\stack' //MIR
+docker compose --env-file .env exec -T postgres pg_restore -U energymind -d energymind --clean --if-exists < demo-video/demo-data/postgres.dump
+```
+
+## What changed this session
+
+- Language switch (EN/FR/ع) reloads the page, so the whole client page changes language; consent is not asked
+  again for that reload (`lib/i18n.ts setLang`, `Consent.tsx`).
+- Work orders "waiting for approval" hides actions that would fail with 409: the incident has a newer
+  version, or the case paused under an older policy (`Engine.stale_reason`, two tests in
+  `test_value_delivery.py`).
+
+## Why the Live page can look empty (not a bug)
+
+- Live shows only **open** cases of the **current** stream run. A restart starts a new run; older cases stay
+  on the Cases page. Cases the agent closes ("no action needed") leave the Live list.
+- The Groq free tier gives 8,000 tokens a minute; an investigation uses about 33,000. Each case takes minutes,
+  and while one is investigated the stream slows to one 15-minute step every 120 s. A case can also end
+  "unresolved" when the LLM budget runs out before its deadline.
+
+## Demo video
+
+Files in `demo-video/` (git-ignored): `take4.webm` is the best so far (2:41: operator, cases, a full case,
+work orders, requests, House 01, House 02 with solar value, weekly report, notifications, Arabic, technical
+manager). Its approval click failed with 409 (fixed since). `take5-crashed.webm` stopped after 12 s (exit 4,
+cause not found yet).
+
+Scripts are copied to `demo-video/scripts/` (`record2.mjs` = the 3-minute scenario, `frames.mjs` = review
+frames). Run from that folder after `npm install` (playwright-core):
+
+```bash
+GPU=1 MSYS_NO_PATHCONV=1 node record2.mjs C:/Users/sahra/sypen/agent/.stack.env C:/Users/sahra/sypen/demo-video
+```
+
+Before recording: check `/v1/platform/workorders/pending` still lists an action for House 02 (the script
+approves the House 02 row); the only one left was `dispatch_crew` on House 02.
+
+## Next steps
+
+1. Re-record the video (take 5), find the exit-4 crash, review frames, keep it near 3:00.
+2. Proposed and waiting for the user's yes: on Live, keep the run's closed cases (greyed, with their result);
+   an "Inject a fault" button on Live (reuses `/v1/platform/try/faults`); a live feed of the agent's steps
+   (the stream already sends `belief_updated`); a speed control.
+3. A paid Groq key (or a second key) would make investigations take seconds: the user must provide it.
+
+## Tests
+
+`test_value_delivery.py`, `test_platform.py`, `test_engine.py` pass after the fixes. The full suite was not
+rerun this session (last full run: 77 files pass, live Groq tests excluded).
