@@ -517,6 +517,8 @@ def build_router(engine, store, audit, settings, require, ports, cfg_path: str |
             except Exception:  # noqa: BLE001 - a broken row never hides the others
                 continue
             p, pending = res.proposal, set(res.pending_approval_action_hashes)
+            if p is not None and engine.stale_reason(thread):
+                continue                      # resume would refuse it (409): a newer version, or the policy changed
             for a in (p.ranked_actions if p else []):
                 entry = ACTIONS.entries.get(a.action)
                 if a.action_hash in pending and entry is not None and entry.work_order is not None:

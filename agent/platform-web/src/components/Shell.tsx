@@ -120,8 +120,8 @@ export default function Shell({ children }: { children: ReactNode }) {
     <LiveProvider><div lang={space === "customer" ? lang : "en"} dir={space === "customer" && lang === "ar" ? "rtl" : "ltr"}>
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-50 focus:rounded focus:bg-white focus:px-3 focus:py-2">Skip to content</a>
       <Bar space={space} name={me.display || me.role} role={me.role} />
-      <main key={space === "customer" ? lang : "en"} id="main" className="mx-auto max-w-[1500px] px-6 pb-16 pt-6">{children}</main>
-      {space === "customer" && me.role === "client" && <ConsentGate key={lang} />}
+      <main id="main" className="mx-auto max-w-[1500px] px-6 pb-16 pt-6">{children}</main>
+      {space === "customer" && me.role === "client" && <ConsentGate />}
       {space === "customer" && me.house && <Toast house={me.house} />}
       <footer className="mx-auto max-w-[1500px] px-6 pb-8 text-[12px] text-muted">
         EnergyMind trust layer for a smart-metered neighbourhood. Simulated SimBench feeder adapted to Tunisia, injected anomalies: not field results.

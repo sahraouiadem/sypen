@@ -15,3 +15,6 @@ data/lightgbm_ready/
 data/models/
 agent/keys/
 services/configs/dataset_upload_*.yaml
+
+# demo recordings and the jury demo data backup (large, local only)
+demo-video/

@@ -36,7 +36,11 @@ let askedThisVisit = false;
 export function ConsentGate() {
   const q = useGet<Consent>(PATH);
   const { busy, err, answer } = useAnswer();
-  const [asked, setAsked] = useState(askedThisVisit);
+  // a reload for a language change is the same visit (lib/i18n.ts setLang)
+  const [asked, setAsked] = useState(() => {
+    if (typeof window !== "undefined" && window.sessionStorage.getItem("em.langReload")) { window.sessionStorage.removeItem("em.langReload"); askedThisVisit = true; }
+    return askedThisVisit;
+  });
   const decide = async (granted: boolean) => { if (await answer(granted)) { askedThisVisit = true; setAsked(true); } };
   const c = q.data;
   const open = !!c && !asked;

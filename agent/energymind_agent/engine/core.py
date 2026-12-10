@@ -391,6 +391,20 @@ class Engine(IntakeSteps, AgenticSteps, InvestigationSteps, ProposalSteps, Execu
             raise EngineError("DEPENDENCY_UNAVAILABLE", "node context without a snapshot: cannot confirm the topology")
         return current != pinned
 
+    def stale_reason(self, thread: str) -> str | None:
+        """Why a paused investigation can no longer be decided (resume would refuse it), or None: a pinned version
+        changed during the pause, or the incident has a newer version."""
+        state = self._state(thread)
+        if state is None:
+            return "missing"
+        changed = self._pinned_changes(state)
+        if changed:
+            return f"{', '.join(changed)} changed during the pause"
+        inc = self._req(state).incident
+        if self.store.latest_version(inc.incident_id) != inc.incident_version:
+            return "a newer incident version exists"
+        return None
+
     def _pinned_changes(self, state: dict) -> list[str]:
         """Pinned versions that differ now from when the investigation started (old checkpoints lack the newer ones)."""
         now = {"policy": self.policy["version"], "workflow": self.cfg.identity.workflow_version,

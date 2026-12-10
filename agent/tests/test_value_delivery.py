@@ -267,3 +267,19 @@ def test_the_agent_sends_a_technician_alone_and_tells_steg_why(svc):
     [t] = [x for x in threads if x["origin"] == "agent"]
     assert t["house"] == wos[0]["node_id"] and t["status"] == "open"
     assert wos[0]["work_order_id"] in t["messages"][0]["text"] and "Why:" in t["messages"][0]["text"]
+
+
+def test_an_action_of_an_outdated_incident_version_is_not_offered_for_approval(svc, monkeypatch):
+    # a newer version of the incident exists: approving the old one would be refused (STALE_INCIDENT, 409)
+    client, app, clock, approvals, res = svc
+    assert client.get("/v1/platform/workorders/pending", headers=OPR).json()["pending"]
+    monkeypatch.setattr(app.state.store, "latest_version", lambda incident_id: res.incident_version + 1)
+    assert client.get("/v1/platform/workorders/pending", headers=OPR).json()["pending"] == []
+
+
+def test_an_action_paused_under_an_older_policy_is_not_offered_for_approval(svc):
+    # the policy changed during the pause: approving would be refused (PRECONDITION_FAILED, 409)
+    client, app, *_ = svc
+    assert client.get("/v1/platform/workorders/pending", headers=OPR).json()["pending"]
+    app.state.engine.policy = {**app.state.engine.policy, "version": "policy-99"}
+    assert client.get("/v1/platform/workorders/pending", headers=OPR).json()["pending"] == []

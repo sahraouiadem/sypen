@@ -13,9 +13,13 @@ function read(): Lang {
   const v = typeof window === "undefined" ? null : window.localStorage.getItem(KEY);
   return v === "fr" || v === "ar" ? v : "en";
 }
+/** A language change reloads the page: Next keeps a rendered page across a remount, so reloading is what reliably
+ * re-renders every text. The consent window is not asked again for that reload (Consent.tsx reads the flag). */
 export function setLang(l: Lang) {
+  if (read() === l) return;
   window.localStorage.setItem(KEY, l);
-  listeners.forEach((f) => f());
+  window.sessionStorage.setItem("em.langReload", "1");
+  window.location.reload();
 }
 export function useLang(): Lang {
   return useSyncExternalStore((f) => { listeners.add(f); return () => listeners.delete(f); }, read, () => "en");
@@ -34,7 +38,7 @@ export function useT() {
   return Object.assign((s: string, vars?: Record<string, string | number>) => translate(lang, s, vars), { lang, dir: lang === "ar" ? "rtl" as const : "ltr" as const });
 }
 
-/** For the client space's components: the Shell remounts the page on a language change (key={lang}), so a plain call
+/** For the client space's components: a language change reloads the page (setLang), so a plain call
  * during render is enough. Only rendered after hydration (the Shell waits for the session). */
 let scoped = false;
 /** Only the customer space is translated: the Shell says which space renders. */
