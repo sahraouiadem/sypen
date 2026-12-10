@@ -648,3 +648,16 @@ def test_events_mode_drops_alarms_under_the_floor():
               **{("house_02", k): "physical_event" for k in (12, 13)}}
     d, fp = driver(labels, conf={("house_01", 2): 0.05, ("house_01", 3): 0.12}, settings=LOW)
     assert [r["nodes"] for r in d.events_mode(D0, D0 + 24 * STEP)] == [["house_02"]]
+
+
+def test_the_posted_window_ends_now_when_the_strongest_step_is_not_the_last():
+    # 2026-12-10 live: the strongest step ended 15 min before the event, so every case was born 900 s old and the
+    # policy (max_evidence_age_s 900) denied all its actions; the case is opened at the end of the window it is sent
+    d, fp = driver({("house_01", 1): "measurement_problem", ("house_01", 2): "measurement_problem"},
+                   conf={("house_01", 1): 0.9, ("house_01", 2): 0.3}, settings=TWO, states={"INV-house_01": "investigating"})
+    _long_wait(d)
+    d.clock_mode(D0, D0 + 5 * STEP)
+    [body] = fp.verdicts
+    assert body["verdict"]["confidence"] == 0.9
+    assert fp.mounts[0]["data_t0"] == aware(2)                       # "now" is the end of the step that was sent
+    assert datetime.fromisoformat(body["verdict"]["end"]) == datetime.fromisoformat(fp.mounts[0]["live_t0"])   # not born old

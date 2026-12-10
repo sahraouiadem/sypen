@@ -104,6 +104,12 @@ def _peak(vs: list[dict]) -> float:
     return max((float(v.get("confidence") or 0.0) for v in vs), default=0.0)
 
 
+def _opened_at(posted: list[dict], event_end):
+    """The data time a case opens at: the end of the newest window posted for it (the event's end when none), so the
+    evidence is not born old when the strongest step is not the event's last (policy max_evidence_age_s)."""
+    return max((_t(v["end"]) for v in posted), default=event_end)
+
+
 def _top_nodes(per_node: dict[str, list[dict]], n: int) -> dict[str, list[dict]]:
     """The `n` houses of an event with the most confident window (all of them when n is 0)."""
     if not n:
@@ -398,21 +404,22 @@ class StreamDriver:
                       "injected": ev.injected}
             k += 1
             reports.append(report)
-            live = self.ports.now()
-            try:
-                self.ports.mount({"set_dir": None, "mount_id": f"run-{ident.token}-{report['event']}",
-                                  "data_t0": ev.end.isoformat(), "live_t0": live.isoformat()})
-            except Exception as exc:  # noqa: BLE001 - without the mount the agent would read the wrong hours: skip it
-                report["errors"].append(f"mount: {_err(exc)}")
-                return
             per_node: dict[str, list[dict]] = {}
             for v in ev.verdicts:
                 per_node.setdefault(v["node_id"], []).append(v)
             if os.environ.get("SYPEN_DEMO_FAST"):   # demo: one event investigates its 2 most confident houses, so the
                 per_node = _top_nodes(per_node, 2)   # agent's parallel cases do not exhaust the Groq keys' minute
             posted = sorted((v for vs in per_node.values() for v in _strongest(vs, keep)), key=lambda v: (_t(v["start"]), v["node_id"]))
+            now_at = _opened_at(posted, ev.end)
+            live = self.ports.now()
+            try:
+                self.ports.mount({"set_dir": None, "mount_id": f"run-{ident.token}-{report['event']}",
+                                  "data_t0": now_at.isoformat(), "live_t0": live.isoformat()})
+            except Exception as exc:  # noqa: BLE001 - without the mount the agent would read the wrong hours: skip it
+                report["errors"].append(f"mount: {_err(exc)}")
+                return
             artifacts = self._explain([_strongest(vs, 1)[0] for vs in per_node.values()], ident)
-            ids = self._post(report, posted, live - ev.end, ident, artifacts)
+            ids = self._post(report, posted, live - now_at, ident, artifacts)
             for n in ev.nodes:
                 investigated[n] = ev.end
             if ev.injected:
