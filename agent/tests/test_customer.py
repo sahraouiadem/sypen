@@ -598,3 +598,18 @@ def test_solar_and_battery_value_is_computed_from_the_homes_readings():
     assert s["battery"] == {"soc_now": 0.6, "soc_min": 0.3, "soc_max": 0.7}
     no_pv = home_metrics({**ser, "pv_kw": None, "battery_soc": None}, ccfg)
     assert no_pv["solar"] is None
+
+
+def test_a_finished_case_is_read_once_for_the_case_lists(with_case, monkeypatch):
+    # 500+ stored cases made every list read them all again (9 s a call); a finished case never changes
+    app = with_case.app
+    [first] = with_case.get("/v1/platform/incidents", headers=OPR).json()
+    app.state.engine._supersede(first["investigation_id"], "a newer version")      # what a newer version does
+    rows = with_case.get("/v1/platform/incidents", headers=OPR).json()
+    finished = {r["investigation_id"] for r in rows if r["state"] == "superseded"}
+    assert finished == {first["investigation_id"]}
+    read = []
+    real = app.state.engine.resource
+    monkeypatch.setattr(app.state.engine, "resource", lambda t: (read.append(t), real(t))[1])
+    assert with_case.get("/v1/platform/incidents", headers=OPR).json() == rows
+    assert not finished & set(read)

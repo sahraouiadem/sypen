@@ -144,6 +144,12 @@ class Store:
         marks = ",".join("?" for _ in statuses)
         return self._all(f"SELECT thread_id, status, deadline FROM investigations WHERE status IN ({marks})", statuses)
 
+    def investigation_stamps(self, statuses: Iterable[str]) -> list[tuple[str, str, str]]:
+        """(thread_id, status, updated_at) of investigations whose projected status is in the given statuses."""
+        statuses = list(statuses)
+        marks = ",".join("?" for _ in statuses)
+        return self._all(f"SELECT thread_id, status, updated_at FROM investigations WHERE status IN ({marks})", statuses)
+
     def finished_before(self, statuses: Iterable[str], before_iso: str) -> list[str]:
         """Threads whose projected status is one of `statuses` and that last changed before `before_iso`."""
         statuses = list(statuses)

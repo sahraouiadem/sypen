@@ -3,6 +3,8 @@ the case concerns (`audience`), read from the cause family the agent supports (e
 through the table in configs/platform.yaml. Nothing here decides anything; it only reads and labels."""
 from __future__ import annotations
 
+import weakref
+
 from pydantic import BaseModel, Field
 
 import energymind_contracts as c
@@ -62,9 +64,19 @@ def result_of(state: str, supported: list[str]) -> str:
     return found.pop() if len(found) == 1 else "check"
 
 
+# a finished case never changes: its row is built once per (thread, status, updated_at) and kept, per store
+_FINISHED = {"closed", "failed", "superseded", "rejected_input", "executed"}
+_ROWS: "weakref.WeakKeyDictionary[object, dict]" = weakref.WeakKeyDictionary()
+
+
 def incident_rows(engine, store, pcfg: dict) -> list[dict]:
     rows = []
-    for thread, status, deadline in store.list_investigations(ALL_STATES):
+    memo = _ROWS.setdefault(store, {})
+    for thread, status, stamp in store.investigation_stamps(ALL_STATES):
+        key = (thread, status, stamp)
+        if key in memo:
+            rows.append(memo[key])
+            continue
         try:
             res = engine.resource(thread)
         except Exception:  # noqa: BLE001 - a broken row never hides the others
@@ -88,5 +100,7 @@ def incident_rows(engine, store, pcfg: dict) -> list[dict]:
             "llm_calls": res.llm_calls_used, "updated_at": res.updated_at.isoformat(),
             "causes": causes, "result": result_of(res.state, causes.get("supported", [])), "audience": audience_of(causes.get("supported", []), pcfg["audience"]),
             "laws": st.get("law_screen") or {}, "footprint": st.get("footprint"), "model_check": model_check(st)})
+        if status in _FINISHED:
+            memo[key] = rows[-1]
     rows.sort(key=lambda x: x["updated_at"], reverse=True)
     return rows
