@@ -119,3 +119,11 @@ def test_a_flagged_verdict_carries_the_models_cause_probabilities(v3):
     assert abs(sum(cp.values()) - 1) < 1e-6 and "normal" in cp
     lead = v["hypotheses"][0].split(":")[0]
     assert max((k for k in cp if k != "normal"), key=cp.get) == lead
+
+
+def test_demo_mode_investigates_only_the_most_confident_houses_of_an_event():
+    # SYPEN_DEMO_FAST: 11 houses in one event ran 11 investigations at once and exhausted every Groq key's minute
+    from energymind_services.detector.runtime.stream import _top_nodes
+    per_node = {"h1": [{"confidence": 0.2}], "h2": [{"confidence": 0.9}, {"confidence": 0.1}], "h3": [{"confidence": 0.5}]}
+    assert list(_top_nodes(per_node, 2)) == ["h2", "h3"]
+    assert _top_nodes(per_node, 0) == per_node

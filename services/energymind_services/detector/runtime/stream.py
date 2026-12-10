@@ -104,6 +104,13 @@ def _peak(vs: list[dict]) -> float:
     return max((float(v.get("confidence") or 0.0) for v in vs), default=0.0)
 
 
+def _top_nodes(per_node: dict[str, list[dict]], n: int) -> dict[str, list[dict]]:
+    """The `n` houses of an event with the most confident window (all of them when n is 0)."""
+    if not n:
+        return per_node
+    return dict(sorted(per_node.items(), key=lambda kv: -max(float(v.get("confidence") or 0.0) for v in kv[1]))[:n])
+
+
 def _strongest(vs: list[dict], keep: int) -> list[dict]:
     """The `keep` most confident windows of one house's alarm (ties: the newest), in time order: a case is opened on
     the alarm's strongest moment so far, a real verdict of the model, never a number made here."""
@@ -401,6 +408,8 @@ class StreamDriver:
             per_node: dict[str, list[dict]] = {}
             for v in ev.verdicts:
                 per_node.setdefault(v["node_id"], []).append(v)
+            if os.environ.get("SYPEN_DEMO_FAST"):   # demo: one event investigates its 2 most confident houses, so the
+                per_node = _top_nodes(per_node, 2)   # agent's parallel cases do not exhaust the Groq keys' minute
             posted = sorted((v for vs in per_node.values() for v in _strongest(vs, keep)), key=lambda v: (_t(v["start"]), v["node_id"]))
             artifacts = self._explain([_strongest(vs, 1)[0] for vs in per_node.values()], ident)
             ids = self._post(report, posted, live - ev.end, ident, artifacts)
