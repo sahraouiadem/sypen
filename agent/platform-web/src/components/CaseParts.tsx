@@ -37,7 +37,7 @@ const OUTCOME: Record<string, string> = {
   balance_ok: "The feeder's power adds up: the readings are consistent with the transformer.",
   balance_broken: "The feeder's power does not add up: one reading is not what the grid carried.",
   meters_agree: "Yes: both meters read the same, so the reading is what the house really drew.",
-  meters_disagree: "No: the second meter disagrees, so the main meter is the suspect.",
+  meters_disagree: "No: the check meter disagrees, so the main meter is the suspect.",
   planned_maintenance: "Planned maintenance was under way on this house's link: a silent meter is expected.",
   no_planned_maintenance: "No planned maintenance at that time.",
 };
@@ -56,7 +56,7 @@ export function Checked({ d }: { d: Detail }) {
   const rows: [string, string][] = [
     ["Do the physical laws of the network hold?", !laws.length ? "Not screened on this case." : `${broken ? `No: ${broken} broken, ${held} hold.` : held ? `Yes, as far as they could be checked: ${held} hold, none broken.` : "None could be tested on this window."}${na ? ` ${na} more could not apply here (an instrument this feeder lacks, no sunlight, or nothing for the law to test), so they count neither way.` : ""}`],
     ["Do the neighbours and the transformer see the same voltage?", say(nb)],
-    ["Does the house's second meter see the same thing?", say(m2)],
+    ["Does the house's check meter see the same thing?", say(m2)],
   ];
   const hy = d.resource.proposal?.hypotheses ?? [], out = hy.filter((h) => h.status === "eliminated").length, open = hy.filter((h) => h.status !== "eliminated").length;
   const broke = laws.filter(([, v]) => v === "violated").map(([k]) => lawName(k));

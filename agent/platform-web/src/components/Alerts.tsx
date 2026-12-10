@@ -6,9 +6,10 @@ import type { Incident } from "@/lib/types";
 import { ago, pct } from "@/lib/words";
 import { Card, Chip, Dot, Loading, Unavailable, cx, type Tone } from "./ui";
 import { why } from "@/lib/api";
+import { FamilyIcon } from "./Icons";
 
 export const KIND_TONE: Record<Family, Tone> = { real: "danger", data: "info", normal: "ok", check: "warn", equipment: "warn", pending: "brand", manip: "warn" };
-export const KindChip = ({ kind }: { kind: Family }) => <Chip tone={KIND_TONE[kind]}>{(kind === "manip" ? MANIP_TEXT : RESULT_TEXT[kind]).title}</Chip>;
+export const KindChip = ({ kind }: { kind: Family }) => <Chip tone={KIND_TONE[kind]}><FamilyIcon kind={kind} />{(kind === "manip" ? MANIP_TEXT : RESULT_TEXT[kind]).title}</Chip>;
 
 export function WhoDecides({ row }: { row: Incident }) {
   const p = phaseOf(row);
@@ -56,11 +57,11 @@ export default function AlertsColumn({ rows, handled, error, loading, className 
             <ul>
               {g.items.slice(0, 40).map((r) => {
                 return (
-                  <li key={r.investigation_id}>
+                  <li key={r.investigation_id} className="em-in">
                     <Link href={`/steg/case/?id=${encodeURIComponent(r.investigation_id)}`}
-                      className={cx("block border-b border-l-[3px] border-b-line px-5 py-3 transition-colors hover:bg-brand-soft/50", BAR[urgency(r)])}>
+                      className={cx("block border-b border-l-[3px] border-b-line px-5 py-3 transition-colors hover:bg-brand-soft/50", BAR[urgency(r)], urgency(r) === 0 && "bg-danger-soft/40")}>
                       <span className="flex items-baseline justify-between gap-3">
-                        <b className="text-[14px] font-semibold">{who(r)}</b>
+                        <b className="flex items-center gap-2 text-[14px] font-semibold">{urgency(r) === 0 && <span aria-hidden className="em-ping relative inline-flex h-2.5 w-2.5 rounded-full bg-danger" />}{who(r)}</b>
                         <span className="num shrink-0 text-[12px] text-muted">{ago(r.updated_at)}</span>
                       </span>
                       <span className="mt-0.5 block text-[13.5px] leading-snug">{headline(r)}</span>

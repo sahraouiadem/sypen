@@ -6,7 +6,7 @@ export const FAMILIES: [string, string][] = [
 ];
 
 const CHANNEL: Record<string, string> = { v: "voltage", p: "active power", q: "reactive power", i: "current", s: "apparent power",
-  pv: "solar output", soc: "battery charge", meter2: "second meter", irradiance: "roof irradiance sensor" };
+  pv: "solar output", soc: "battery charge", meter2: "check meter", irradiance: "roof irradiance sensor" };
 
 export function causeName(name: string): string {
   const [kind, channel] = String(name).split(":");
@@ -42,7 +42,7 @@ const CHECKS: Record<string, string> = {
   neighbour_voltage_consistency: "neighbours' voltage", upstream_voltage_consistency: "transformer voltage",
   feeder_power_balance: "feeder power balance", neighbour_pv_consistency: "neighbours' solar",
   load_context: "load pattern", phase_balance: "phase balance", frozen_run: "frozen register",
-  replay_match: "replayed values", noise_level: "noise level", check_meter_agreement: "second meter",
+  replay_match: "replayed values", noise_level: "noise level", check_meter_agreement: "check meter",
   maintenance_window: "planned maintenance",
 };
 export const checkName = (id: string) => CHECKS[id] || String(id).replaceAll("_", " ");
@@ -70,7 +70,7 @@ export function toolSentence(tool: string, a: Args = {}): string {
       return `Pulled ${[...new Set((a.channels || []).map((c) => CHANNEL[c.split("/")[0]] || c))].join(", ")} for ${n} house${n === 1 ? "" : "s"} ${WINDOWS[String(a.window)] || ""}`.trim();
     }
     case "evaluate_laws": return (a.laws || []).length ? `Checked ${a.laws!.map(lawName).join(", ")}` : `Checked every physical law the grid around ${node} allows`;
-    case "run_check": return `Ran the ${checkName(String(a.check_id))} check`;
+    case "run_check": return a.check_id === "check_meter_agreement" ? "Check meter" : `Ran the ${checkName(String(a.check_id))} check`;
     case "simulate_hypothesis": return `Simulated ${causeName(String(a.hypothesis))} on the grid model`;
     case "search_cases": return `Searched reviewed cases for “${a.query}”`;
     case "get_explanation": return "Read what drove the detector's score";

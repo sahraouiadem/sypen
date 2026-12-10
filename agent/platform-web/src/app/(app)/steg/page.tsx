@@ -8,6 +8,7 @@ import ScenarioPicker from "@/components/ScenarioPicker";
 import { DataEntering, StreamHeat } from "@/components/StreamPanels";
 import TimeChart from "@/components/TimeChart";
 import { Async, Card, Kpi, PageTitle, Unavailable } from "@/components/ui";
+import { AlertIcon } from "@/components/Icons";
 import { dataClock, familyOf, headline, urgency, who } from "@/lib/domain";
 import { useGet, useReducedMotion, useReplay } from "@/lib/hooks";
 import type { Feeder, Incident, TrafoSeries } from "@/lib/types";
@@ -87,8 +88,8 @@ export default function LivePage() {
           : <>{region.name} · no live data in this demo. The figures, cases and charts on this page stay those of {FEEDER_GOV.name}, feeder FDR-1. <button type="button" className="font-medium text-brand hover:underline" onClick={() => { setSelected(null); setRegion(FEEDER_GOV); userLevel("neighbourhood"); }}>Back to {FEEDER_GOV.name}</button></>}
         right={
           <div className="grid w-full max-w-[720px] grid-cols-4 gap-3">
-            <Kpi label="Emergencies" value={inc.data ? emergencies : "n/a"} tone={emergencies ? "danger" : "ok"} />
-            <Kpi label="Data problems" value={inc.data ? dataProblems : "n/a"} tone={dataProblems ? "warn" : "ok"} />
+            <Kpi label="Emergencies" value={inc.data ? emergencies : "n/a"} tone={emergencies ? "danger" : "ok"} icon={emergencies ? <AlertIcon /> : undefined} alarm={emergencies > 0} />
+            <Kpi label="Data problems" value={inc.data ? dataProblems : "n/a"} tone={dataProblems ? "warn" : "ok"} icon={dataProblems ? <AlertIcon /> : undefined} />
             <Kpi label="Houses normal" value={feeder.data && inc.data ? `${Math.max(0, houses - flagged)}/${houses}` : "n/a"} tone="ok" />
             <Kpi label="Feeder demand" value={demand == null ? "n/a" : `${demand.toFixed(1)} kW`} sub={demand == null ? "no live readings" : undefined} />
           </div>

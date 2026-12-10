@@ -46,7 +46,7 @@ export default function SignIn() {
           <ol className="mt-8 grid grid-cols-3 gap-3">
             {[
               ["Detect", "Every house is scored every 15 minutes."],
-              ["Investigate", "Physics laws, a second meter and the neighbours test the suspicion."],
+              ["Investigate", "Physics laws, a check meter and the neighbours test the suspicion."],
               ["Act", "The best action first. Repairs always wait for a person."],
             ].map(([t, d], i) => (
               <li key={t} className="rounded-xl border border-white/10 bg-white/[0.06] p-4">

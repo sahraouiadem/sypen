@@ -29,12 +29,12 @@ export function Chip({ tone = "neutral", children, className }: { tone?: Tone; c
   return <span className={cx("inline-flex items-center gap-1 whitespace-nowrap rounded-md border px-2 py-0.5 text-[11.5px] font-medium leading-5", TONES[tone], className)}>{children}</span>;
 }
 
-export function Kpi({ label, value, sub, tone }: { label: string; value: ReactNode; sub?: ReactNode; tone?: Tone }) {
+export function Kpi({ label, value, sub, tone, icon, alarm }: { label: string; value: ReactNode; sub?: ReactNode; tone?: Tone; icon?: ReactNode; alarm?: boolean }) {
   const color = tone === "danger" ? "text-danger" : tone === "warn" ? "text-warn" : tone === "ok" ? "text-ok" : tone === "info" ? "text-info" : "";
   return (
-    <div className="min-w-0 rounded-xl border border-line bg-white px-4 py-3 shadow-card">
+    <div className={cx("min-w-0 rounded-xl border bg-white px-4 py-3 shadow-card transition-colors", alarm ? "em-alarm border-danger/50 bg-danger-soft/30" : "border-line")}>
       <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">{label}</p>
-      <p className={cx("num mt-1 text-[26px] font-semibold leading-none tracking-tight", color)}>{value}</p>
+      <p className={cx("num mt-1 flex items-center gap-2 text-[26px] font-semibold leading-none tracking-tight", color)}>{icon}{value}</p>
       {sub && <p className="mt-1.5 truncate text-[12px] text-muted">{sub}</p>}
     </div>
   );

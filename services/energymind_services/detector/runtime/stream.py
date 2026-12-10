@@ -9,6 +9,8 @@ recorded in `window.runtime`), and the producer's own most faithful artifact may
 """
 from __future__ import annotations
 
+import os
+
 import hashlib
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -341,6 +343,8 @@ class StreamDriver:
         stops. `injections` (Try it): `prepare(source)`, `tag(house, t) -> id | None`, `passed(t)`."""
         c = {"quiet_step_s": 5, "pace_floor_s": 120, "pace_ceiling_s": 600, "pace_default_s": 400, "pace_window": 5,
              **(self.s.get("clock") or {})}
+        if os.environ.get("SYPEN_DEMO_FAST"):      # scripts/demo.ps1, for recording a demo: the clock keeps moving while the
+            c.update(pace_floor_s=10, pace_ceiling_s=30, pace_default_s=20)   # agent works (the report's pace is the yaml)
         ident = self._identity("clock", start, end, nodes)
         keep = int(self.s["windows_posted_per_node"])
         gap, margin = int(self.s["max_gap_steps"]), timedelta(minutes=float(self.s["event_margin_minutes"]))
