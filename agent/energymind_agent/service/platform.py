@@ -22,7 +22,7 @@ import time
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
 
-from .cases import RequestReplyIn, audience_of, incident_rows, model_check
+from .cases import RequestOpenIn, RequestReplyIn, audience_of, incident_rows, model_check
 from .evidence import last_version, load_case, load_impact
 from .series import house_series, transformer_series
 
@@ -239,16 +239,35 @@ def build_router(engine, store, audit, settings, require, ports, cfg_path: str |
     # ---------------- what customers ask STEG, and the operator's reply ----------------
     @r.get("/v1/platform/requests", dependencies=read)
     def customer_requests(status: str | None = None, house: str | None = None):
-        rows = store.requests(house, status)
+        rows = store.threads(house, status)
         return {"requests": rows, "open": sum(1 for x in store.requests() if x["status"] == "open")}
+
+    @r.post("/v1/platform/requests", status_code=201)
+    def open_request(body: RequestOpenIn, role: str = Depends(require("operator"))):
+        """STEG writes first to one household (it appears in that client's space only)."""
+        if not body.text.strip():
+            raise HTTPException(422, "the message is empty")
+        rid = store.request_open(body.house, body.subject.strip(), body.text.strip(), "steg", clock.now().isoformat(), role)
+        audit.append({"type": "request_opened", "request_id": rid, "house": body.house, "origin": "steg",
+                      "text_chars": len(body.text)})
+        return store.request_thread(rid)
+
+    @r.post("/v1/platform/requests/{request_id}/close")
+    def close_request(request_id: str, role: str = Depends(require("operator"))):
+        if not store.request_close(request_id):
+            raise HTTPException(404, f"no request {request_id}")
+        audit.append({"type": "request_closed", "request_id": request_id, "role": role})
+        return store.request_thread(request_id)
 
     @r.post("/v1/platform/requests/{request_id}/reply")
     def reply_to_request(request_id: str, body: RequestReplyIn, role: str = Depends(require("operator"))):
         if store.request_get(request_id) is None:
             raise HTTPException(404, f"no request {request_id}")
+        if not body.text.strip():
+            raise HTTPException(422, "the reply is empty")
         store.request_reply(request_id, body.text.strip(), role, clock.now().isoformat())
         audit.append({"type": "request_replied", "request_id": request_id, "role": role, "reply_chars": len(body.text)})
-        return store.request_get(request_id)
+        return store.request_thread(request_id)
 
     @r.get("/v1/platform/events", dependencies=see)
     def events(after: int = 0):

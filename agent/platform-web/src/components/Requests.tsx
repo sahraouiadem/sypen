@@ -1,92 +1,158 @@
 "use client";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
-import { Async, Btn, Card, CardHead, Chip, cx } from "@/components/ui";
+import { Async, Btn, Card, CardHead, Chip, cx, type Tone } from "@/components/ui";
 import { post, why } from "@/lib/api";
 import { useGet } from "@/lib/hooks";
 import { ago, houseName } from "@/lib/words";
 
-// A request thread. The service's field names are read defensively: it is documented by its routes, not yet by a schema.
-export type Req = Record<string, unknown> & { id?: string | number; request_id?: string | number; house?: string; status?: string; created_at?: string };
-const idOf = (r: Req) => String(r.id ?? r.request_id ?? "");
-const text = (r: Req) => String(r.text ?? r.message ?? r.body ?? "");
-const subject = (r: Req) => String(r.subject ?? r.title ?? "");
-type Reply = { text?: string; message?: string; by?: string; role?: string; author?: string; created_at?: string; ts?: string };
-const repliesOf = (r: Req): Reply[] => (Array.isArray(r.replies) ? (r.replies as Reply[]) : r.reply ? [{ text: String(r.reply), created_at: String(r.replied_at ?? "") }] : []);
-const statusTone = (s?: string) => (s === "answered" || s === "closed" ? "ok" : "warn");
+// A request thread (agent/energymind_agent/infra/store.py threads): client <-> STEG, or the agent -> STEG (internal).
+export type Msg = { author: "client" | "steg" | "agent"; text: string; at: string; by?: string };
+export type Req = {
+  request_id: string; house: string; subject: string; status: "open" | "answered" | "closed"; created_at: string;
+  origin: "client" | "steg" | "agent"; messages: Msg[]; last_at: string;
+};
+type Threads = { requests: Req[]; open?: number };
 
-function Thread({ r }: { r: Req }) {
+const OP = "/v1/platform/requests", MINE = "/v1/customer/requests";
+const area = "mt-1.5 w-full rounded-lg border border-line px-3 py-2 text-[13.5px] font-normal outline-none focus:border-brand";
+const ORIGIN: Record<Req["origin"], [string, Tone]> = { client: ["From the client", "info"], steg: ["From STEG", "brand"], agent: ["From the AI agent", "warn"] };
+const invalidate = (qc: ReturnType<typeof useQueryClient>, root: string) => qc.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith(root) });
+
+/** Whose turn it is, said for the reader. */
+function StatusChip({ r, side }: { r: Req; side: "steg" | "client" }) {
+  if (r.status === "closed") return <Chip>closed</Chip>;
+  const ours = (r.status === "open") === (side === "steg");
+  return <Chip tone={ours ? "warn" : "ok"}>{ours ? "your turn to answer" : side === "steg" ? "waiting for the client" : "waiting for STEG"}</Chip>;
+}
+
+function Thread({ r, side }: { r: Req; side: "steg" | "client" }) {
+  const who = (m: Msg) => (m.author === "agent" ? "EnergyMind AI agent" : m.author === "steg" ? (side === "steg" ? "STEG (you)" : "STEG") : side === "client" ? "You" : houseName(r.house));
   return (
-    <div className="space-y-3 text-[13.5px]">
-      <div className="rounded-lg bg-slate-50 px-4 py-3">
-        <p className="text-[12px] text-muted">{r.house ? houseName(String(r.house)) : "Customer"} · {ago(r.created_at)}</p>
-        {subject(r) && <p className="mt-1 font-semibold">{subject(r)}</p>}
-        <p className="mt-1 whitespace-pre-wrap">{text(r)}</p>
-      </div>
-      {repliesOf(r).map((x, i) => (
-        <div key={i} className="ml-6 rounded-lg bg-brand-soft/60 px-4 py-3">
-          <p className="text-[12px] text-muted">STEG · {ago(x.created_at ?? x.ts)}</p>
-          <p className="mt-1 whitespace-pre-wrap">{x.text ?? x.message}</p>
-        </div>
-      ))}
-    </div>
+    <ol className="space-y-3 text-[13.5px]">
+      {r.messages.map((m, i) => {
+        const mine = (m.author === "steg") === (side === "steg") && m.author !== "agent";
+        return (
+          <li key={i} className={cx("max-w-[85%] rounded-xl px-4 py-3", mine ? "ml-auto bg-brand-soft/70" : m.author === "agent" ? "bg-warn-soft/70" : "bg-slate-100")}>
+            <p className="text-[12px] text-muted">{who(m)} · {ago(m.at) || "just now"}</p>
+            <p className="mt-1 whitespace-pre-wrap">{m.text}</p>
+          </li>
+        );
+      })}
+    </ol>
   );
 }
 
-/** The operator's inbox: customer requests, reply, status. */
-export function Inbox() {
+function ReplyBox({ r, side, root }: { r: Req; side: "steg" | "client"; root: string }) {
   const qc = useQueryClient();
-  const q = useGet<Req[] | { requests: Req[] }>("/v1/platform/requests", { refetchMs: 10000 });
-  const [sel, setSel] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
+  const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ ok: boolean; t: string } | null>(null);
+  const path = side === "steg" ? `${OP}/${encodeURIComponent(r.request_id)}/reply` : `${MINE}/${encodeURIComponent(r.request_id)}/messages`;
+  async function send(ev: FormEvent) {
+    ev.preventDefault(); setBusy(true); setNote(null);
+    try { await post(path, { text: draft.trim() }); setDraft(""); setNote({ ok: true, t: side === "steg" ? "Sent. The client sees it in their space." : "Sent to STEG." }); invalidate(qc, root); }
+    catch (e) { setNote({ ok: false, t: why(e) }); }
+    setBusy(false);
+  }
+  async function close() {
+    setBusy(true);
+    try { await post(`${OP}/${encodeURIComponent(r.request_id)}/close`); invalidate(qc, root); } catch (e) { setNote({ ok: false, t: why(e) }); }
+    setBusy(false);
+  }
+  if (r.status === "closed") return <p className="mt-4 text-[13px] text-muted">{side === "steg" ? "Closed." : "STEG closed this request. Write a new one if you need to."}</p>;
+  if (side === "client" && r.origin === "agent") return null;
+  return (
+    <form onSubmit={send} className="mt-4">
+      <label htmlFor={`reply-${r.request_id}`} className="text-[12.5px] font-semibold">{side === "steg" ? (r.origin === "agent" ? "Note for the record" : "Your reply to the client") : "Your answer"}</label>
+      <textarea id={`reply-${r.request_id}`} value={draft} onChange={(e) => setDraft(e.target.value)} rows={3} maxLength={2000} className={area} placeholder="Write in plain words." />
+      <div className="mt-2 flex flex-wrap items-center gap-3">
+        <Btn variant="primary" disabled={busy || !draft.trim()}>Send</Btn>
+        {side === "steg" && <Btn type="button" disabled={busy} onClick={close}>Close the request</Btn>}
+        {note && <span role="status" className={cx("text-[13px]", note.ok ? "text-ok" : "text-danger")}>{note.t}</span>}
+      </div>
+    </form>
+  );
+}
 
-  async function send(ev: FormEvent, id: string) {
-    ev.preventDefault();
-    if (!draft.trim()) return;
+/** STEG writes first to one household. */
+function WriteToClient({ onDone }: { onDone: (id: string) => void }) {
+  const qc = useQueryClient();
+  const feeder = useGet<{ houses: { house: string }[] }>("/v1/platform/feeder");
+  const [house, setHouse] = useState(""), [subj, setSubj] = useState(""), [body, setBody] = useState("");
+  const [note, setNote] = useState<{ ok: boolean; t: string } | null>(null);
+  async function send(ev: FormEvent) {
+    ev.preventDefault(); setNote(null);
     try {
-      await post(`/v1/platform/requests/${encodeURIComponent(id)}/reply`, { text: draft.trim() });
-      setDraft(""); setNote({ ok: true, t: "Sent to the customer." });
-      qc.invalidateQueries({ queryKey: ["/v1/platform/requests"] });
+      const t = await post<Req>(OP, { house, subject: subj.trim(), text: body.trim() });
+      setSubj(""); setBody(""); setNote({ ok: true, t: `Sent to ${houseName(house)}.` }); invalidate(qc, OP); onDone(t.request_id);
     } catch (e) { setNote({ ok: false, t: why(e) }); }
   }
+  const houses = feeder.data?.houses.map((h) => h.house) ?? [];
+  return (
+    <Card>
+      <CardHead title="Write to a client" note="Only that household sees it" />
+      <form onSubmit={send} className="space-y-3 p-5">
+        <label className="block text-[12.5px] font-semibold">Household
+          <select value={house} onChange={(e) => setHouse(e.target.value)} required className={area}>
+            <option value="">Choose a house</option>
+            {houses.map((h) => <option key={h} value={h}>{houseName(h)}</option>)}
+          </select></label>
+        <label className="block text-[12.5px] font-semibold">Subject
+          <input value={subj} onChange={(e) => setSubj(e.target.value)} maxLength={120} className={area} placeholder="Meter visit on Monday" /></label>
+        <label className="block text-[12.5px] font-semibold">Message
+          <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={4} maxLength={2000} className={area} /></label>
+        <Btn variant="primary" disabled={!house || !body.trim()}>Send</Btn>
+        {note && <p role="status" className={cx("text-[13px]", note.ok ? "text-ok" : "text-danger")}>{note.t}</p>}
+      </form>
+    </Card>
+  );
+}
 
+type Box = "todo" | "all" | "agent" | "closed";
+const BOXES: [Box, string][] = [["todo", "Your turn"], ["agent", "From the AI agent"], ["all", "All"], ["closed", "Closed"]];
+
+/** The operator's side: every thread, whose turn it is, reply, close, and write first to a client. */
+export function Inbox() {
+  const q = useGet<Threads>(OP, { refetchMs: 8000 });
+  const [sel, setSel] = useState<string | null>(null);
+  const [box, setBox] = useState<Box>("todo");
   return (
     <Async q={q} what="the client requests">{(d) => {
-      const rows = Array.isArray(d) ? d : d.requests ?? [];
-      const cur = rows.find((r) => idOf(r) === sel) ?? rows[0];
+      const all = d.requests;
+      const rows = all.filter((r) => box === "all" || (box === "closed" ? r.status === "closed" : box === "agent" ? r.origin === "agent" && r.status !== "closed" : r.status === "open"));
+      const cur = all.find((r) => r.request_id === sel) ?? rows[0];
+      const count = (b: Box) => all.filter((r) => b === "all" || (b === "closed" ? r.status === "closed" : b === "agent" ? r.origin === "agent" && r.status !== "closed" : r.status === "open")).length;
       return (
-        <div className="grid grid-cols-[360px_minmax(0,1fr)] items-start gap-5">
+        <div className="grid grid-cols-[380px_minmax(0,1fr)] items-start gap-5">
+          <div className="space-y-5">
+            <Card>
+              <div className="flex flex-wrap gap-1.5 border-b border-line px-4 py-3" role="group" aria-label="Which requests">
+                {BOXES.map(([b, label]) => (
+                  <button key={b} onClick={() => setBox(b)} aria-pressed={box === b}
+                    className={cx("rounded-full px-3 py-1 text-[12.5px] font-medium", box === b ? "bg-navy text-white" : "bg-slate-100 text-ink hover:bg-slate-200")}>{label} <span className="num opacity-70">{count(b)}</span></button>
+                ))}
+              </div>
+              <ul className="max-h-[560px] overflow-y-auto">
+                {rows.map((r) => (
+                  <li key={r.request_id}>
+                    <button onClick={() => setSel(r.request_id)} aria-current={cur?.request_id === r.request_id}
+                      className={cx("block w-full border-b border-line px-5 py-3 text-left hover:bg-brand-soft/40", cur?.request_id === r.request_id && "bg-brand-soft/60")}>
+                      <span className="flex items-baseline justify-between gap-2"><b className="text-[14px]">{houseName(r.house)}</b><span className="num text-[12px] text-muted">{ago(r.last_at)}</span></span>
+                      <span className="mt-0.5 line-clamp-2 text-[13px] text-muted">{r.subject || r.messages.at(-1)?.text}</span>
+                      <span className="mt-1.5 flex flex-wrap gap-1.5"><Chip tone={ORIGIN[r.origin][1]}>{ORIGIN[r.origin][0]}</Chip><StatusChip r={r} side="steg" /></span>
+                    </button>
+                  </li>
+                ))}
+                {!rows.length && <li className="p-5 text-[13px] text-muted">Nothing here.</li>}
+              </ul>
+            </Card>
+            <WriteToClient onDone={(id) => { setSel(id); setBox("all"); }} />
+          </div>
           <Card>
-            <CardHead title="Inbox" note={`${rows.length} request${rows.length === 1 ? "" : "s"}`} />
-            <ul className="max-h-[640px] overflow-y-auto">
-              {rows.map((r) => (
-                <li key={idOf(r)}>
-                  <button onClick={() => { setSel(idOf(r)); setNote(null); }} aria-current={cur && idOf(cur) === idOf(r)}
-                    className={cx("block w-full border-b border-line px-5 py-3 text-left hover:bg-brand-soft/40", cur && idOf(cur) === idOf(r) && "bg-brand-soft/60")}>
-                    <span className="flex items-baseline justify-between gap-2"><b className="text-[14px]">{r.house ? houseName(String(r.house)) : "Customer"}</b><span className="num text-[12px] text-muted">{ago(r.created_at)}</span></span>
-                    <span className="mt-0.5 line-clamp-2 text-[13px] text-muted">{subject(r) || text(r)}</span>
-                    <span className="mt-1.5 block"><Chip tone={statusTone(r.status)}>{String(r.status ?? "open").replaceAll("_", " ")}</Chip></span>
-                  </button>
-                </li>
-              ))}
-              {!rows.length && <li className="p-5 text-[13px] text-muted">No customer has written yet.</li>}
-            </ul>
-          </Card>
-          <Card>
-            <CardHead title={cur ? (subject(cur) || "Request") : "Request"} note={cur ? <Chip tone={statusTone(cur.status)}>{String(cur.status ?? "open").replaceAll("_", " ")}</Chip> : null} />
+            <CardHead title={cur ? `${houseName(cur.house)} · ${cur.subject || "Request"}` : "Request"} right={cur ? <StatusChip r={cur} side="steg" /> : null} />
             <div className="p-5">
-              {cur ? (
-                <>
-                  <Thread r={cur} />
-                  <form onSubmit={(e) => send(e, idOf(cur))} className="mt-5">
-                    <label htmlFor="reply" className="text-[12.5px] font-semibold">Your reply</label>
-                    <textarea id="reply" value={draft} onChange={(e) => setDraft(e.target.value)} rows={3} className="mt-1.5 w-full rounded-lg border border-line px-3 py-2 text-[13.5px] outline-none focus:border-brand" placeholder="Answer in plain words." />
-                    <div className="mt-2 flex items-center gap-3"><Btn variant="primary" disabled={!draft.trim()}>Send reply</Btn>
-                      {note && <span role="status" className={cx("text-[13px]", note.ok ? "text-ok" : "text-danger")}>{note.t}</span>}</div>
-                  </form>
-                </>
-              ) : <p className="text-[13px] text-muted">Select a request.</p>}
+              {cur ? <><Thread r={cur} side="steg" /><ReplyBox key={cur.request_id} r={cur} side="steg" root={OP} /></> : <p className="text-[13px] text-muted">Select a request.</p>}
             </div>
           </Card>
         </div>
@@ -95,39 +161,46 @@ export function Inbox() {
   );
 }
 
-/** The customer's side: their own requests with STEG's replies, and a form to write a new one. */
+/** The customer's side: their threads with STEG (never the agent's internal ones), answer, write a new one. */
 export function MyRequests() {
   const qc = useQueryClient();
-  const q = useGet<Req[] | { requests: Req[] }>("/v1/customer/requests", { refetchMs: 10000 });
+  const q = useGet<Threads>(MINE, { refetchMs: 8000 });
   const [subj, setSubj] = useState(""), [body, setBody] = useState("");
   const [note, setNote] = useState<{ ok: boolean; t: string } | null>(null);
   async function send(ev: FormEvent) {
     ev.preventDefault();
     try {
-      await post("/v1/customer/requests", { subject: subj.trim(), text: body.trim() });
-      setSubj(""); setBody(""); setNote({ ok: true, t: "Sent to STEG." });
-      qc.invalidateQueries({ queryKey: ["/v1/customer/requests"] });
+      await post(MINE, { subject: subj.trim(), text: body.trim() });
+      setSubj(""); setBody(""); setNote({ ok: true, t: "Sent to STEG." }); invalidate(qc, MINE);
     } catch (e) { setNote({ ok: false, t: why(e) }); }
   }
   return (
     <div className="grid grid-cols-[minmax(0,1fr)_380px] items-start gap-5">
       <Card>
-        <CardHead title="Your requests" note="and what STEG answered" />
-        <Async q={q} what="your requests">{(d) => {
-          const rows = Array.isArray(d) ? d : d.requests ?? [];
-          return <ul className="divide-y divide-line">
-            {rows.map((r) => <li key={idOf(r)} className="p-5"><div className="mb-2 flex items-center gap-2"><Chip tone={statusTone(r.status)}>{String(r.status ?? "open").replaceAll("_", " ")}</Chip></div><Thread r={r} /></li>)}
-            {!rows.length && <li className="p-5 text-[13px] text-muted">You have not written to STEG yet.</li>}
-          </ul>;
-        }}</Async>
+        <CardHead title="Your conversations with STEG" />
+        <Async q={q} what="your requests">{(d) => (
+          <ul className="divide-y divide-line">
+            {d.requests.map((r) => (
+              <li key={r.request_id} className="p-5">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <b className="text-[14.5px]">{r.subject || "Request"}</b>
+                  <span className="flex gap-1.5">{r.origin === "steg" && <Chip tone="brand">STEG wrote to you</Chip>}<StatusChip r={r} side="client" /></span>
+                </div>
+                <Thread r={r} side="client" />
+                <ReplyBox r={r} side="client" root={MINE} />
+              </li>
+            ))}
+            {!d.requests.length && <li className="p-5 text-[13px] text-muted">You have not written to STEG yet.</li>}
+          </ul>
+        )}</Async>
       </Card>
       <Card>
         <CardHead title="Write to STEG" />
         <form onSubmit={send} className="space-y-3 p-5">
           <label className="block text-[12.5px] font-semibold">Subject
-            <input value={subj} onChange={(e) => setSubj(e.target.value)} maxLength={120} className="mt-1.5 w-full rounded-lg border border-line px-3 py-2 text-[13.5px] font-normal outline-none focus:border-brand" /></label>
+            <input value={subj} onChange={(e) => setSubj(e.target.value)} maxLength={120} className={area} /></label>
           <label className="block text-[12.5px] font-semibold">Your message
-            <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={5} className="mt-1.5 w-full rounded-lg border border-line px-3 py-2 text-[13.5px] font-normal outline-none focus:border-brand" /></label>
+            <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={5} maxLength={1000} className={area} /></label>
           <Btn variant="primary" disabled={!body.trim()}>Send</Btn>
           {note && <p role="status" className={cx("text-[13px]", note.ok ? "text-ok" : "text-danger")}>{note.t}</p>}
           <p className="text-[12px] text-muted">Only STEG sees it. Your neighbours never do.</p>

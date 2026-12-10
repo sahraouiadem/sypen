@@ -6,6 +6,7 @@ interface is meant to move to PostgreSQL (plan T17) without changing the engine.
 from __future__ import annotations
 
 import json
+import secrets
 import sqlite3
 import time
 from collections.abc import Callable, Iterable
@@ -58,6 +59,9 @@ CREATE TABLE IF NOT EXISTS customer_replies (
 CREATE TABLE IF NOT EXISTS customer_requests (
   request_id TEXT PRIMARY KEY, house TEXT NOT NULL, subject TEXT NOT NULL, text TEXT NOT NULL, status TEXT NOT NULL,
   created_at TEXT NOT NULL, reply TEXT NOT NULL DEFAULT '', replied_at TEXT, replied_by TEXT);
+CREATE TABLE IF NOT EXISTS request_messages (
+  request_id TEXT NOT NULL, seq INTEGER NOT NULL, author TEXT NOT NULL, text TEXT NOT NULL, at TEXT NOT NULL,
+  by TEXT NOT NULL DEFAULT '', PRIMARY KEY (request_id, seq));
 CREATE TABLE IF NOT EXISTS customer_consent (
   house TEXT PRIMARY KEY, granted INTEGER NOT NULL, at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS customer_equipment (
@@ -494,6 +498,60 @@ class Store:
             return db.execute("DELETE FROM customer_equipment WHERE house=? AND item_id=?", (house, item_id)).rowcount == 1
 
     def request_reply(self, request_id: str, reply: str, by: str, now_iso: str) -> bool:
+        """STEG's answer: one more message of the thread (the reply columns keep the latest, for older readers)."""
+        if self.request_get(request_id) is None:
+            return False
+        self.request_message_add(request_id, "steg", reply, now_iso, by)
+        return True
+
+    # ---- request threads: client <-> STEG, and the agent -> STEG (internal). status: open = STEG's turn,
+    # answered = the client's turn, closed. The opening message is the request's own text. ----
+    def request_open(self, house: str, subject: str, text: str, author: str, now_iso: str, by: str = "") -> str:
+        rid = f"R-{secrets.token_hex(4)}"
         with self._tx() as db:
-            return db.execute("UPDATE customer_requests SET status='answered', reply=?, replied_at=?, replied_by=? "
-                              "WHERE request_id=?", (reply, now_iso, by, request_id)).rowcount == 1
+            db.execute("INSERT INTO customer_requests (request_id, house, subject, text, status, created_at) "
+                       "VALUES (?,?,?,?,?,?)", (rid, house, subject, text, "answered" if author == "steg" else "open", now_iso))
+            db.execute("INSERT INTO request_messages VALUES (?,?,?,?,?,?)", (rid, 0, author, text, now_iso, by))
+        return rid
+
+    def request_message_add(self, request_id: str, author: str, text: str, now_iso: str, by: str = "") -> None:
+        legacy = self._one("SELECT COUNT(*) FROM request_messages WHERE request_id=?", (request_id,))[0] == 0
+        with self._tx() as db:
+            if legacy:                       # a thread from before messages: its opening text and any reply first
+                old = db.execute("SELECT text, created_at, reply, replied_at, replied_by FROM customer_requests "
+                                 "WHERE request_id=?", (request_id,)).fetchone()
+                db.execute("INSERT INTO request_messages VALUES (?,?,?,?,?,?)", (request_id, 0, "client", old[0], old[1], ""))
+                if old[2]:
+                    db.execute("INSERT INTO request_messages VALUES (?,?,?,?,?,?)",
+                               (request_id, 1, "steg", old[2], old[3] or old[1], old[4] or ""))
+            seq = db.execute("SELECT COALESCE(MAX(seq), -1) + 1 FROM request_messages WHERE request_id=?",
+                             (request_id,)).fetchone()[0]
+            db.execute("INSERT INTO request_messages VALUES (?,?,?,?,?,?)", (request_id, seq, author, text, now_iso, by))
+            if author == "steg":
+                db.execute("UPDATE customer_requests SET status='answered', reply=?, replied_at=?, replied_by=? "
+                           "WHERE request_id=?", (text, now_iso, by, request_id))
+            else:
+                db.execute("UPDATE customer_requests SET status='open' WHERE request_id=?", (request_id,))
+
+    def request_close(self, request_id: str) -> bool:
+        with self._tx() as db:
+            return db.execute("UPDATE customer_requests SET status='closed' WHERE request_id=?", (request_id,)).rowcount == 1
+
+    def _thread(self, row: dict) -> dict:
+        msgs = [dict(zip(("author", "text", "at", "by"), m)) for m in self._all(
+            "SELECT author, text, at, by FROM request_messages WHERE request_id=? ORDER BY seq", (row["request_id"],))]
+        if not msgs:                         # a thread from before messages
+            msgs = [{"author": "client", "text": row["text"], "at": row["created_at"], "by": ""}]
+            if row["reply"]:
+                msgs.append({"author": "steg", "text": row["reply"], "at": row["replied_at"], "by": row["replied_by"] or ""})
+        return {**row, "origin": msgs[0]["author"], "messages": msgs, "last_at": msgs[-1]["at"]}
+
+    def request_thread(self, request_id: str) -> dict | None:
+        row = self.request_get(request_id)
+        return self._thread(row) if row else None
+
+    def threads(self, house: str | None = None, status: str | None = None, for_client: bool = False) -> list[dict]:
+        """Newest activity first; a client never sees the agent's internal requests to STEG."""
+        out = [self._thread(r) for r in self.requests(house, status)]
+        out = [t for t in out if not (for_client and t["origin"] == "agent")]
+        return sorted(out, key=lambda t: str(t["last_at"]), reverse=True)

@@ -15,6 +15,12 @@ class RequestReplyIn(BaseModel):
     text: str = Field(min_length=1, max_length=2000)
 
 
+class RequestOpenIn(BaseModel):
+    house: str = Field(min_length=1, max_length=80)
+    subject: str = Field(default="", max_length=120)
+    text: str = Field(min_length=1, max_length=2000)
+
+
 def kind_name(k) -> str:
     return str(getattr(k, "value", k))
 

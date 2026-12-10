@@ -545,3 +545,40 @@ def test_a_refused_house_is_dropped_from_every_live_power_figure():
     assert out["summary"]["power_kw"] == {"H99": 0.4} and out["summary"]["flagged"] == ["H12"]
     assert [s["power_kw"] for s in out["strip"]] == [{"H99": 0.3}, {}]
     assert hide_power(live, set()) is live
+
+
+# ---------------- request threads: a real conversation, both ways ----------------
+def test_a_request_is_a_conversation_both_ways_until_steg_closes_it(client):
+    rid = client.post("/v1/customer/requests", json={"subject": "Bill", "text": "My bill doubled"}, headers=ME).json()["request_id"]
+    client.post(f"/v1/platform/requests/{rid}/reply", json={"text": "Did you add a heater?"}, headers=OPR)
+    r = client.post(f"/v1/customer/requests/{rid}/messages", json={"text": "Yes, in January"}, headers=ME)
+    assert r.status_code == 200 and r.json()["status"] == "open"                 # back to STEG
+    assert client.post(f"/v1/customer/requests/{rid}/messages", json={"text": "x"}, headers=THEM).status_code == 404
+    client.post(f"/v1/platform/requests/{rid}/reply", json={"text": "That explains it"}, headers=OPR)
+    t = client.get("/v1/customer/requests", headers=ME).json()["requests"][0]
+    assert [(m["author"], m["text"]) for m in t["messages"]] == [
+        ("client", "My bill doubled"), ("steg", "Did you add a heater?"), ("client", "Yes, in January"), ("steg", "That explains it")]
+    assert t["origin"] == "client" and t["status"] == "answered"
+    assert client.post(f"/v1/platform/requests/{rid}/close", headers=OPR).json()["status"] == "closed"
+    assert client.post(f"/v1/customer/requests/{rid}/messages", json={"text": "one more"}, headers=ME).status_code == 409
+
+
+def test_steg_can_write_first_to_one_client(client):
+    r = client.post("/v1/platform/requests", json={"house": HOUSE, "subject": "Meter visit",
+                                                    "text": "A technician will check your meter on Monday"}, headers=OPR)
+    assert r.status_code == 201 and r.json()["origin"] == "steg" and r.json()["status"] == "answered"
+    assert [t["subject"] for t in client.get("/v1/customer/requests", headers=ME).json()["requests"]] == ["Meter visit"]
+    assert client.get("/v1/customer/requests", headers=THEM).json()["requests"] == []
+    assert client.post("/v1/platform/requests", json={"house": HOUSE, "text": "x"}, headers=ME).status_code == 403
+    assert client.post("/v1/platform/requests", json={"house": HOUSE, "text": "  "}, headers=OPR).status_code == 422
+
+
+def test_the_agents_requests_go_to_steg_only():
+    import tempfile
+    from energymind_agent.infra.store import Store
+    s = Store(tempfile.mkdtemp() + "/s.db")
+    rid = s.request_open(HOUSE, "Check the meter", "The agent opened work order WO-1", "agent", "2026-12-10T10:00:00+00:00")
+    t = s.request_thread(rid)
+    assert t["origin"] == "agent" and t["status"] == "open" and t["messages"][0]["author"] == "agent"
+    assert [x["request_id"] for x in s.threads(HOUSE, for_client=True)] == []
+    assert [x["request_id"] for x in s.threads(HOUSE)] == [rid]

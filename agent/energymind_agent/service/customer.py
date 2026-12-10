@@ -99,6 +99,10 @@ def weekly_report(ser: dict, items: list[dict], ccfg: dict) -> dict:
             "declared_exceeds_measured": declared > total, "missing": None}
 
 
+class ReplyText(BaseModel):
+    text: str = Field(min_length=1, max_length=5000)
+
+
 class RequestIn(BaseModel):
     text: str = Field(min_length=1, max_length=5000)
     subject: str = Field(default="", max_length=5000)
@@ -301,7 +305,7 @@ def build_router(engine, store, audit, settings, ports, scope, clock, identity, 
     # ---------------- requests to STEG ----------------
     @r.get("/v1/customer/requests")
     def my_requests(house: str = Depends(mine)):
-        return {"house": house, "requests": store.requests(house)}
+        return {"house": house, "requests": store.threads(house, for_client=True)}
 
     @r.post("/v1/customer/requests", status_code=201)
     def new_request(body: RequestIn, house: str = Depends(mine)):
@@ -310,11 +314,21 @@ def build_router(engine, store, audit, settings, ports, scope, clock, identity, 
                                      f"{ccfg['request_subject_max']}")
         if not body.text.strip():
             raise HTTPException(422, "the request is empty")
-        req = {"request_id": f"R-{secrets.token_hex(4)}", "house": house, "subject": body.subject.strip(),
-               "text": body.text.strip(), "created_at": clock.now().isoformat()}
-        store.request_add(req)
-        audit.append({"type": "customer_request", "request_id": req["request_id"], "house": house,
-                      "text_chars": len(req["text"])})
-        return store.request_get(req["request_id"])
+        rid = store.request_open(house, body.subject.strip(), body.text.strip(), "client", clock.now().isoformat())
+        audit.append({"type": "customer_request", "request_id": rid, "house": house, "text_chars": len(body.text.strip())})
+        return store.request_thread(rid)
+
+    @r.post("/v1/customer/requests/{request_id}/messages")
+    def follow_up(request_id: str, body: ReplyText, house: str = Depends(mine)):
+        t = store.request_thread(request_id)
+        if t is None or t["house"] != house or t["origin"] == "agent":
+            raise HTTPException(404, f"no request {request_id}")
+        if t["status"] == "closed":
+            raise HTTPException(409, "STEG closed this request: write a new one")
+        if not body.text.strip() or len(body.text) > ccfg["request_text_max"]:
+            raise HTTPException(422, f"a message is 1 to {ccfg['request_text_max']} characters")
+        store.request_message_add(request_id, "client", body.text.strip(), clock.now().isoformat())
+        audit.append({"type": "customer_message", "request_id": request_id, "house": house, "text_chars": len(body.text)})
+        return store.request_thread(request_id)
 
     return r
