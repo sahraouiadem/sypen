@@ -114,7 +114,7 @@ export default function Neighbourhood({ layout, status, power, hovered, selected
 
   return (
     <group>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.0, 0]}><circleGeometry args={[layout.radius + 30, 64]} /><meshStandardMaterial color={C.ground} roughness={1} /></mesh>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.0, 0]}><circleGeometry args={[layout.radius + 30, 64]} /><meshStandardMaterial color={C.ground} roughness={1} polygonOffset polygonOffsetFactor={-2} polygonOffsetUnits={-2} /></mesh>
 
       <instancedMesh ref={roads} args={[undefined, undefined, Math.max(1, layout.segments.length)]} frustumCulled={false}>
         <boxGeometry args={[1, 0.1, 7]} /><meshStandardMaterial color={C.road} roughness={1} />

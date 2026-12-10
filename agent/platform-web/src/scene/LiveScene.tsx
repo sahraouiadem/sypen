@@ -23,10 +23,12 @@ const TUNIS_W = new THREE.Vector3(TUNIS[0], DEPTH, -TUNIS[1]);
 type Goal = { pos: [number, number, number]; look: [number, number, number] };
 
 /** Where a region's neighbourhood stands: FDR-1 at Tunis, any other one at its governorate seat. */
+// the neighbourhood ground must not sit on the land top face, or the two flicker (z-fighting)
+const LIFT = 0.03; // above the region overlay (+0.012) and the outline (+0.02)
 function seatOf(g: Gov): [number, number, number] {
-  if (g.name === FEEDER_GOV.name) return [TUNIS_W.x, DEPTH, TUNIS_W.z];
+  if (g.name === FEEDER_GOV.name) return [TUNIS_W.x, DEPTH + LIFT, TUNIS_W.z];
   const [x, y] = project(g.lon, g.lat);
-  return [x, DEPTH, -y];
+  return [x, DEPTH + LIFT, -y];
 }
 
 function goalFor(level: Level, layout: Layout | null, house: string | null, focus: Gov): Goal {

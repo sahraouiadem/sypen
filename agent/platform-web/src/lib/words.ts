@@ -1,4 +1,5 @@
 // How the interface names things: plain words for the system's identifiers (display copy only; ported from the classic UI).
+import { tr } from "./i18n";
 
 export const FAMILIES: [string, string][] = [
   ["grid", "The grid"], ["measurement", "The meter"], ["asset", "The customer's equipment"], ["benign", "Normal life"],
@@ -89,10 +90,10 @@ export const houseShort = (h: string) => `H${String(h).replace(/\D/g, "").padSta
 export function ago(iso?: string | null): string {
   if (!iso) return "";
   const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
-  if (s < 60) return "just now";
-  if (s < 3600) return `${Math.round(s / 60)} min ago`;
-  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
-  return `${Math.round(s / 86400)} d ago`;
+  if (s < 60) return tr("just now");
+  if (s < 3600) return tr("{n} min ago", { n: Math.round(s / 60) });
+  if (s < 86400) return tr("{n} h ago", { n: Math.round(s / 3600) });
+  return tr("{n} d ago", { n: Math.round(s / 86400) });
 }
 
 type AuditEvent = Record<string, unknown> & { type: string };

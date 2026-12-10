@@ -1,4 +1,5 @@
 "use client";
+import { tr } from "@/lib/i18n";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { Async, Btn, Card, CardHead, Chip, cx, type Tone } from "@/components/ui";
@@ -21,20 +22,20 @@ const invalidate = (qc: ReturnType<typeof useQueryClient>, root: string) => qc.i
 
 /** Whose turn it is, said for the reader. */
 function StatusChip({ r, side }: { r: Req; side: "steg" | "client" }) {
-  if (r.status === "closed") return <Chip>closed</Chip>;
+  if (r.status === "closed") return <Chip>{tr("closed")}</Chip>;
   const ours = (r.status === "open") === (side === "steg");
-  return <Chip tone={ours ? "warn" : "ok"}>{ours ? "your turn to answer" : side === "steg" ? "waiting for the client" : "waiting for STEG"}</Chip>;
+  return <Chip tone={ours ? "warn" : "ok"}>{ours ? tr("your turn to answer") : side === "steg" ? tr("waiting for the client") : tr("waiting for STEG")}</Chip>;
 }
 
 function Thread({ r, side }: { r: Req; side: "steg" | "client" }) {
-  const who = (m: Msg) => (m.author === "agent" ? "EnergyMind AI agent" : m.author === "steg" ? (side === "steg" ? "STEG (you)" : "STEG") : side === "client" ? "You" : houseName(r.house));
+  const who = (m: Msg) => (m.author === "agent" ? "EnergyMind AI agent" : m.author === "steg" ? (side === "steg" ? "STEG (you)" : tr("STEG")) : side === "client" ? tr("You") : houseName(r.house));
   return (
     <ol className="space-y-3 text-[13.5px]">
       {r.messages.map((m, i) => {
         const mine = (m.author === "steg") === (side === "steg") && m.author !== "agent";
         return (
           <li key={i} className={cx("max-w-[85%] rounded-xl px-4 py-3", mine ? "ml-auto bg-brand-soft/70" : m.author === "agent" ? "bg-warn-soft/70" : "bg-slate-100")}>
-            <p className="text-[12px] text-muted">{who(m)} · {ago(m.at) || "just now"}</p>
+            <p className="text-[12px] text-muted">{who(m)} · {ago(m.at) || tr("just now")}</p>
             <p className="mt-1 whitespace-pre-wrap">{m.text}</p>
           </li>
         );
@@ -51,7 +52,7 @@ function ReplyBox({ r, side, root }: { r: Req; side: "steg" | "client"; root: st
   const path = side === "steg" ? `${OP}/${encodeURIComponent(r.request_id)}/reply` : `${MINE}/${encodeURIComponent(r.request_id)}/messages`;
   async function send(ev: FormEvent) {
     ev.preventDefault(); setBusy(true); setNote(null);
-    try { await post(path, { text: draft.trim() }); setDraft(""); setNote({ ok: true, t: side === "steg" ? "Sent. The client sees it in their space." : "Sent to STEG." }); invalidate(qc, root); }
+    try { await post(path, { text: draft.trim() }); setDraft(""); setNote({ ok: true, t: side === "steg" ? "Sent. The client sees it in their space." : tr("Sent to STEG.") }); invalidate(qc, root); }
     catch (e) { setNote({ ok: false, t: why(e) }); }
     setBusy(false);
   }
@@ -60,14 +61,14 @@ function ReplyBox({ r, side, root }: { r: Req; side: "steg" | "client"; root: st
     try { await post(`${OP}/${encodeURIComponent(r.request_id)}/close`); invalidate(qc, root); } catch (e) { setNote({ ok: false, t: why(e) }); }
     setBusy(false);
   }
-  if (r.status === "closed") return <p className="mt-4 text-[13px] text-muted">{side === "steg" ? "Closed." : "STEG closed this request. Write a new one if you need to."}</p>;
+  if (r.status === "closed") return <p className="mt-4 text-[13px] text-muted">{side === "steg" ? "Closed." : tr("STEG closed this request. Write a new one if you need to.")}</p>;
   if (side === "client" && r.origin === "agent") return null;
   return (
     <form onSubmit={send} className="mt-4">
-      <label htmlFor={`reply-${r.request_id}`} className="text-[12.5px] font-semibold">{side === "steg" ? (r.origin === "agent" ? "Note for the record" : "Your reply to the client") : "Your answer"}</label>
-      <textarea id={`reply-${r.request_id}`} value={draft} onChange={(e) => setDraft(e.target.value)} rows={3} maxLength={2000} className={area} placeholder="Write in plain words." />
+      <label htmlFor={`reply-${r.request_id}`} className="text-[12.5px] font-semibold">{side === "steg" ? (r.origin === "agent" ? "Note for the record" : "Your reply to the client") : tr("Your answer")}</label>
+      <textarea id={`reply-${r.request_id}`} value={draft} onChange={(e) => setDraft(e.target.value)} rows={3} maxLength={2000} className={area} placeholder={tr("Write in plain words.")} />
       <div className="mt-2 flex flex-wrap items-center gap-3">
-        <Btn variant="primary" disabled={busy || !draft.trim()}>Send</Btn>
+        <Btn variant="primary" disabled={busy || !draft.trim()}>{tr("Send")}</Btn>
         {side === "steg" && <Btn type="button" disabled={busy} onClick={close}>Close the request</Btn>}
         {note && <span role="status" className={cx("text-[13px]", note.ok ? "text-ok" : "text-danger")}>{note.t}</span>}
       </div>
@@ -102,7 +103,7 @@ function WriteToClient({ onDone }: { onDone: (id: string) => void }) {
           <input value={subj} onChange={(e) => setSubj(e.target.value)} maxLength={120} className={area} placeholder="Meter visit on Monday" /></label>
         <label className="block text-[12.5px] font-semibold">Message
           <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={4} maxLength={2000} className={area} /></label>
-        <Btn variant="primary" disabled={!house || !body.trim()}>Send</Btn>
+        <Btn variant="primary" disabled={!house || !body.trim()}>{tr("Send")}</Btn>
         {note && <p role="status" className={cx("text-[13px]", note.ok ? "text-ok" : "text-danger")}>{note.t}</p>}
       </form>
     </Card>
@@ -150,7 +151,7 @@ export function Inbox() {
             <WriteToClient onDone={(id) => { setSel(id); setBox("all"); }} />
           </div>
           <Card>
-            <CardHead title={cur ? `${houseName(cur.house)} · ${cur.subject || "Request"}` : "Request"} right={cur ? <StatusChip r={cur} side="steg" /> : null} />
+            <CardHead title={cur ? `${houseName(cur.house)} · ${cur.subject || tr("Request")}` : tr("Request")} right={cur ? <StatusChip r={cur} side="steg" /> : null} />
             <div className="p-5">
               {cur ? <><Thread r={cur} side="steg" /><ReplyBox key={cur.request_id} r={cur} side="steg" root={OP} /></> : <p className="text-[13px] text-muted">Select a request.</p>}
             </div>
@@ -171,39 +172,39 @@ export function MyRequests() {
     ev.preventDefault();
     try {
       await post(MINE, { subject: subj.trim(), text: body.trim() });
-      setSubj(""); setBody(""); setNote({ ok: true, t: "Sent to STEG." }); invalidate(qc, MINE);
+      setSubj(""); setBody(""); setNote({ ok: true, t: tr("Sent to STEG.") }); invalidate(qc, MINE);
     } catch (e) { setNote({ ok: false, t: why(e) }); }
   }
   return (
     <div className="grid grid-cols-[minmax(0,1fr)_380px] items-start gap-5">
       <Card>
-        <CardHead title="Your conversations with STEG" />
-        <Async q={q} what="your requests">{(d) => (
+        <CardHead title={tr("Your conversations with STEG")} />
+        <Async q={q} what={tr("your requests")}>{(d) => (
           <ul className="divide-y divide-line">
             {d.requests.map((r) => (
               <li key={r.request_id} className="p-5">
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                  <b className="text-[14.5px]">{r.subject || "Request"}</b>
-                  <span className="flex gap-1.5">{r.origin === "steg" && <Chip tone="brand">STEG wrote to you</Chip>}<StatusChip r={r} side="client" /></span>
+                  <b className="text-[14.5px]">{r.subject || tr("Request")}</b>
+                  <span className="flex gap-1.5">{r.origin === "steg" && <Chip tone="brand">{tr("STEG wrote to you")}</Chip>}<StatusChip r={r} side="client" /></span>
                 </div>
                 <Thread r={r} side="client" />
                 <ReplyBox r={r} side="client" root={MINE} />
               </li>
             ))}
-            {!d.requests.length && <li className="p-5 text-[13px] text-muted">You have not written to STEG yet.</li>}
+            {!d.requests.length && <li className="p-5 text-[13px] text-muted">{tr("You have not written to STEG yet.")}</li>}
           </ul>
         )}</Async>
       </Card>
       <Card>
-        <CardHead title="Write to STEG" />
+        <CardHead title={tr("Write to STEG")} />
         <form onSubmit={send} className="space-y-3 p-5">
-          <label className="block text-[12.5px] font-semibold">Subject
+          <label className="block text-[12.5px] font-semibold">{tr("Subject")}
             <input value={subj} onChange={(e) => setSubj(e.target.value)} maxLength={120} className={area} /></label>
-          <label className="block text-[12.5px] font-semibold">Your message
+          <label className="block text-[12.5px] font-semibold">{tr("Your message")}
             <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={5} maxLength={1000} className={area} /></label>
-          <Btn variant="primary" disabled={!body.trim()}>Send</Btn>
+          <Btn variant="primary" disabled={!body.trim()}>{tr("Send")}</Btn>
           {note && <p role="status" className={cx("text-[13px]", note.ok ? "text-ok" : "text-danger")}>{note.t}</p>}
-          <p className="text-[12px] text-muted">Only STEG sees it. Your neighbours never do.</p>
+          <p className="text-[12px] text-muted">{tr("Only STEG sees it. Your neighbours never do.")}</p>
         </form>
       </Card>
     </div>

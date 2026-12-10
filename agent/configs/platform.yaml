@@ -46,6 +46,8 @@ customer:
   equipment_kinds: [water_heater, air_conditioner, heater, fridge, washing_machine, dishwasher, oven, ev_charger, pump, lighting, tv_computer, solar_pv, battery, other]
   percent: 100                       # share -> percent in the sentences
   seconds_per_hour: 3600
+  # the price of a kWh the panels saved: the same ASSUMPTION as configs/value.yaml (not STEG's tranche tariff)
+  tariff_tnd_per_kwh: 0.30
   advice:
     evening_share_high: 0.40         # above this share of the day's use in the evening, suggest moving some of it
     pv_self_use_low: 0.50            # below this share of the PV output used at home, suggest using more of it

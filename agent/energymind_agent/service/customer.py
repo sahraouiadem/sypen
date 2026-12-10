@@ -108,6 +108,23 @@ class RequestIn(BaseModel):
     subject: str = Field(default="", max_length=5000)
 
 
+def solar_value(ser: dict, out: dict, dt_h: float | None, ccfg: dict) -> dict | None:
+    """What the panels (and the battery) gave the home over the window, from its own meter: main_kw is the net import
+    (below zero the home exports), pv_kw what the panels made. Solar used at home = made - exported. The saving prices
+    that energy at the tariff assumption (configs/platform.yaml), never the official tranche price."""
+    pv = [x for x in (ser["pv_kw"] or []) if x is not None]
+    if not pv or not dt_h or out["kwh_24h"] is None:
+        return None
+    made, exp, grid = sum(pv) * dt_h, out["export_kwh_24h"] or 0.0, out["kwh_24h"]
+    used = max(0.0, made - exp)
+    home = grid + used
+    soc = [x for x in (ser["battery_soc"] or []) if x is not None]
+    return {"pv_kwh": round(made, 2), "export_kwh": round(exp, 2), "self_used_kwh": round(used, 2), "grid_kwh": round(grid, 2),
+            "home_use_kwh": round(home, 2), "self_sufficiency": round(used / home, 3) if home else None,
+            "saved_tnd": round(used * ccfg["tariff_tnd_per_kwh"], 2), "tariff_tnd_per_kwh": ccfg["tariff_tnd_per_kwh"],
+            "battery": {"soc_now": soc[-1], "soc_min": min(soc), "soc_max": max(soc)} if soc else None}
+
+
 def home_metrics(ser: dict, ccfg: dict) -> dict:
     """The home page's figures from one house's own series (a dict as house_series returns it)."""
     t, p, v = ser["t"], ser["main_kw"], ser["voltage_v"]
@@ -135,6 +152,7 @@ def home_metrics(ser: dict, ccfg: dict) -> dict:
                               "outside_share": round(sum(1 for _, x in vs if not lo <= x <= hi) / len(vs), 3)}
                              if vs else None)
     out["equipment"] = {"has_pv": ser["pv_kw"] is not None, "has_battery": ser["battery_soc"] is not None}
+    out["solar"] = solar_value(ser, out, dt_h, ccfg)
     advice, acfg, hours = [], ccfg["advice"], ccfg["home_hours"]
     share = out["evening_peak"]["share"]
     if share is not None and share > acfg["evening_share_high"]:

@@ -12,6 +12,11 @@ export type Home = {
   equipment: { has_pv: boolean; has_battery: boolean };
   advice: { kind: string; text: string }[];
   missing: Record<string, string>;
+  solar?: Solar | null;
+};
+export type Solar = {
+  pv_kwh: number; export_kwh: number; self_used_kwh: number; grid_kwh: number; home_use_kwh: number; self_sufficiency: number | null;
+  saved_tnd: number; tariff_tnd_per_kwh: number; battery: { soc_now: number; soc_min: number; soc_max: number } | null;
 };
 
 export type Series = { t: string[]; main_kw: (number | null)[] | null; voltage_v: (number | null)[] | null; pv_kw: (number | null)[] | null; missing: Record<string, string> };

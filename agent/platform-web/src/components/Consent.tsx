@@ -1,4 +1,5 @@
 "use client";
+import { tr } from "@/lib/i18n";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { post, why } from "@/lib/api";
@@ -45,18 +46,18 @@ export function ConsentGate() {
       <div role="dialog" aria-modal="true" aria-labelledby="consent-title" aria-describedby="consent-body"
         className="w-full max-w-[560px] rounded-2xl border border-line bg-white shadow-2xl">
         <div className="border-b border-line px-7 pb-4 pt-6">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-brand">Your authorisation</p>
-          <h2 id="consent-title" className="mt-1 text-[21px] font-semibold tracking-tight">May STEG view your consumption?</h2>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-brand">{tr("Your authorisation")}</p>
+          <h2 id="consent-title" className="mt-1 text-[21px] font-semibold tracking-tight">{tr("May STEG view your consumption?")}</h2>
         </div>
         <div id="consent-body" className="space-y-3 px-7 py-5 text-[14px] leading-relaxed">
-          <ul className="space-y-2.5">{WHAT.map((t) => <li key={t} className="flex gap-2.5"><span aria-hidden className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-brand" />{t}</li>)}</ul>
-          {c.status !== "unanswered" && <p className="rounded-lg bg-slate-50 px-3 py-2 text-[13px]">Your current answer: <b>{c.status === "granted" ? "authorised" : "refused"}</b>{c.at ? `, given ${ago(c.at) || "just now"}` : ""}.</p>}
-          <p className="text-[13px] text-muted">We ask each time you open your space. You can also change your answer on My home. Every answer is kept in the audit trail.</p>
+          <ul className="space-y-2.5">{WHAT.map((t) => <li key={t} className="flex gap-2.5"><span aria-hidden className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-brand" />{tr(t)}</li>)}</ul>
+          {c.status !== "unanswered" && <p className="rounded-lg bg-slate-50 px-3 py-2 text-[13px]">{tr("Your current answer:")} <b>{c.status === "granted" ? tr("authorised") : tr("refused")}</b>{c.at ? tr(", given {t}", { t: ago(c.at) }) : ""}.</p>}
+          <p className="text-[13px] text-muted">{tr("We ask each time you open your space. You can also change your answer on My home. Every answer is kept in the audit trail.")}</p>
           {err && <p role="alert" className="text-[13px] text-danger">{err}</p>}
         </div>
         <div className="flex justify-end gap-3 border-t border-line px-7 py-4">
-          <Btn disabled={busy} onClick={() => decide(false)}>Refuse</Btn>
-          <Btn autoFocus variant="primary" disabled={busy} onClick={() => decide(true)}>Accept</Btn>
+          <Btn disabled={busy} onClick={() => decide(false)}>{tr("Refuse")}</Btn>
+          <Btn autoFocus variant="primary" disabled={busy} onClick={() => decide(true)}>{tr("Accept")}</Btn>
         </div>
       </div>
     </div>
@@ -72,11 +73,11 @@ export function ConsentCard() {
   const yes = c.status === "granted";
   return (
     <Card>
-      <CardHead title="STEG's view of your consumption" right={<Chip tone={yes ? "ok" : "warn"}>{yes ? "authorised" : "refused"}</Chip>} />
+      <CardHead title={tr("STEG's view of your consumption")} right={<Chip tone={yes ? "ok" : "warn"}>{yes ? tr("authorised") : tr("refused")}</Chip>} />
       <div className="flex items-center justify-between gap-4 px-5 py-4 text-[13.5px]">
-        <p className={cx(!yes && "text-warn")}>{yes ? "STEG operators can see your consumption to understand alerts." : "STEG operators cannot see your consumption. Detection on the network still runs."}
+        <p className={cx(!yes && "text-warn")}>{yes ? tr("STEG operators can see your consumption to understand alerts.") : tr("STEG operators cannot see your consumption. Detection on the network still runs.")}
           {c.at && <span className="ml-1 text-muted">Answered {ago(c.at) || "just now"}.</span>}</p>
-        <Btn disabled={busy} onClick={() => answer(!yes)}>{yes ? "Withdraw my authorisation" : "Authorise STEG"}</Btn>
+        <Btn disabled={busy} onClick={() => answer(!yes)}>{yes ? tr("Withdraw my authorisation") : tr("Authorise STEG")}</Btn>
       </div>
       {err && <p role="alert" className="px-5 pb-3 text-[13px] text-danger">{err}</p>}
     </Card>

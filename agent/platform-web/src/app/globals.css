@@ -28,6 +28,7 @@ html { background: var(--color-canvas); color: var(--color-ink); font-feature-se
 body { font-family: var(--font-sans); -webkit-font-smoothing: antialiased; min-width: 1100px; }
 :focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; border-radius: 4px; }
 .num { font-variant-numeric: tabular-nums; }
+[dir="rtl"] .num { direction: ltr; unicode-bidi: isolate; }
 button { cursor: pointer; }
 /* disabled keeps readable text: a flat grey button, not a faded one */
 button:disabled { cursor: not-allowed; background: #e5eaf2; color: #475569; border-color: #d3dbe6; }
@@ -42,8 +43,10 @@ button:disabled { cursor: not-allowed; background: #e5eaf2; color: #475569; bord
 .em-in { animation: em-in 0.28s ease-out both; }
 @keyframes em-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
 .em-live { animation: em-pulse 1.8s ease-in-out infinite; }
+@keyframes em-toast { from { opacity: 0; transform: translateY(16px) scale(0.98); } to { opacity: 1; transform: none; } }
+.em-toast { animation: em-toast 0.32s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 
 @media (prefers-reduced-motion: reduce) {
-  .em-in, .em-live { animation: none; }
+  .em-in, .em-live, .em-toast { animation: none; }
   * { scroll-behavior: auto !important; transition-duration: 0.01ms !important; }
 }

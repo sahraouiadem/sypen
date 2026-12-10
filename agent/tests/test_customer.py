@@ -582,3 +582,19 @@ def test_the_agents_requests_go_to_steg_only():
     assert t["origin"] == "agent" and t["status"] == "open" and t["messages"][0]["author"] == "agent"
     assert [x["request_id"] for x in s.threads(HOUSE, for_client=True)] == []
     assert [x["request_id"] for x in s.threads(HOUSE)] == [rid]
+
+
+# ---------------- what solar and a battery give the home, from its own readings ----------------
+def test_solar_and_battery_value_is_computed_from_the_homes_readings():
+    from energymind_agent.service.customer import home_metrics
+    ccfg = load_platform_config()["customer"]
+    t = ["2026-12-10T10:00:00+01:00", "2026-12-10T10:15:00+01:00", "2026-12-10T10:30:00+01:00", "2026-12-10T10:45:00+01:00"]
+    ser = {"t": t, "main_kw": [1.0, -2.0, -2.0, 1.0], "pv_kw": [0.0, 4.0, 4.0, 0.0], "battery_soc": [0.3, 0.5, 0.7, 0.6],
+           "voltage_v": None, "cadence_s": 900, "band": [207, 253]}
+    s = home_metrics(ser, ccfg)["solar"]
+    # 2 kWh made, 1 kWh exported, 1 kWh used at home; the grid gave 0.5 kWh; home use 1.5 kWh
+    assert (s["pv_kwh"], s["export_kwh"], s["self_used_kwh"], s["grid_kwh"], s["home_use_kwh"]) == (2.0, 1.0, 1.0, 0.5, 1.5)
+    assert s["self_sufficiency"] == 0.667 and s["saved_tnd"] == round(1.0 * ccfg["tariff_tnd_per_kwh"], 2)
+    assert s["battery"] == {"soc_now": 0.6, "soc_min": 0.3, "soc_max": 0.7}
+    no_pv = home_metrics({**ser, "pv_kw": None, "battery_soc": None}, ccfg)
+    assert no_pv["solar"] is None
