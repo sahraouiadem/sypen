@@ -27,6 +27,10 @@ starts somewhere different in the data, and the feeder never ends.
 | 2:05-2:35 | The same case a minute later: "Inspection (simulated): the inspector found ..."; then Noosphere | "Confirmed, or not: the platform shows both. A confirmed case becomes a card other sites can retrieve as a hint, once a reviewer publishes it, marked with where it came from. No house and no time leave this site." Publish the card. Marker 4. |
 | 2:35-3:00 | Results: the live scorecard | "Everything is scored in the open: how often the agent closed a case alone and was right, how often it escalated and why, how often the inspection confirmed it, and our detector on data it never trained on: 98 % of its alarms are real." |
 
+**If there is time (30 s): the client.** Sign in with `CUSTOMER_KEY_2` (house_02, solar and battery). The authorisation
+window asks first; then *Alerts on my home* shows the same case in plain words with the agent's causes, and the weekly
+report shows the house's own week. "The customer sees only their house, and decides whether STEG may look at it."
+
 **If something goes wrong**
 - The keys run out: the case says "the agent could not conclude", readings flagged and an inspection requested. Say
   so: it is the safe minimum, and the policy still decides.

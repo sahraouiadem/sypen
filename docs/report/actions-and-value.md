@@ -100,6 +100,8 @@ cancelled are final; asking for the status it already has changes nothing.
 - `POST /v1/workorders/{id}/status` (operator, client): 404 unknown, 409 when leaving a final status
 - the inspection report on the visit a work order asked for closes it, with the finding as its outcome note
 - the platform reads: `GET /v1/platform/actions/{investigation_id}`, `GET /v1/platform/workorders`,
+  `GET /v1/platform/workorders/pending` (every action with a work-order template still waiting for a decision, across
+  the open cases: the *Work orders* page lists them with Approve and Reject, through the same approval service),
   `GET /v1/platform/pipeline`; `GET /v1/platform/scorecard` gains `value_delivered`
 
 Every proposal-time value (`value_computed`), decision (`action_approved`, `action_overridden`, `action_rejected`), work

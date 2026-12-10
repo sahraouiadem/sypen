@@ -25,6 +25,7 @@ Everything below is in this repository. Open the file; PDFs are rebuilt from the
 - [Why XGBoost](report/why-xgboost.md): the six-model evidence, the five reasons, and what it does not show
 - [Privacy and cryptography](report/privacy-and-cryptography.md): what is shared, what never leaves, k-anonymity, signing, sealing, the ledger, alerts, limits
 - [Actions and value](report/actions-and-value.md): what a person can do, what it is worth, work orders
+- [The client space](report/client-space.md): one house per key, alerts with the agent's diagnosis, requests, equipment, the weekly report, the authorisation
 - [Vault roles and demo reset](report/vault-roles-and-demo-reset.md): database roles, key mismatch, restoring the demo
 - [Bring your own data](report/bring-your-own-data.md): load your own readings and run the workflow
 

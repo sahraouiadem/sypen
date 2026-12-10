@@ -37,6 +37,22 @@ detector never trained on), and **Try it** lets you break a meter yourself and w
 
 Numbered markers on the platform open each goal's card; **Guide** walks through the page in five steps.
 
+## The three spaces
+
+- **STEG operator**: the live neighbourhood (Tunis, feeder FDR-1; other regions are drawn but carry no live data),
+  cases with one *Your decision* panel (approve, reject, propose another cause, ask the agent), work orders (visits
+  waiting for approval are approved there in one click), Noosphere (approve decided anomalies, then publish), client
+  requests, history, test lab.
+- **Technical manager**: the security and pipeline view.
+- **Client** (a key bound to one house): alerts on their home with the agent's diagnosis, requests to STEG, declared
+  equipment, a weekly report, and the authorisation that lets STEG view their consumption (a refusal is enforced on the
+  server). See [the client space](docs/report/client-space.md).
+
+**Which alarms open a case.** A house's alarm opens a case only once it is flagged for 2 steps (30 min) and its shown
+confidence reaches 15 %; the case opens on its most confident step. Chosen on the validation blocks, checked once on the
+test blocks: cases that are real 42 % -> 67 %, faults caught 82 -> 79 of 85 (`services/configs/detector_runtime.yaml`,
+`stream:`). The model is untouched and still receives the 28 days before each step.
+
 ## Measured
 
 - **Detector (v4)**, on the dataset's four test blocks (13 houses, 69,888 steps, labels opened after scoring, by our
@@ -152,7 +168,7 @@ now rules an outage out; `neighbours_moved` and `upstream_moved` no longer rule 
 ```
 
 ```powershell
-cd agent; ..\.venv\Scripts\python -m pytest tests -q --ignore=tests/test_live_groq.py
+cd agent; ..\.venv\Scripts\python -m pytest tests -q --ignore=tests/test_live_groq.py --ignore=tests/test_groq_live.py
 ```
 
 ## Credits
