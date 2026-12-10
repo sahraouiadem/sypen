@@ -32,12 +32,12 @@ def preq(action, label, conf, src, novel, *, age=30, repeat=0, node="H12", pv=No
     ("quarantine_channel", "measurement_problem", .95, 2, None, "review"),
     ("quarantine_channel", "measurement_problem", .89, 2, False, "deny"),
     ("quarantine_channel", "physical_event", .95, 2, False, "review"),
-    ("request_inspection", "unresolved", .45, 1, False, "review"),
+    ("request_inspection", "unresolved", .45, 1, False, "review"),       # without auto_dispatch (see conftest)
     ("recalibrate_meter", "measurement_problem", .99, 3, False, "review"),
     ("isolate_load", "physical_event", .99, 3, False, "review"),
 ])
 def test_table_15(action, label, conf, src, novel, expected):
-    d = evaluate_action(preq(action, label, conf, src, novel), POL, NOW)
+    d = evaluate_action(preq(action, label, conf, src, novel), load_policy(POLICY_PATH), NOW)
     assert d.outcome == expected, d.reason
 
 
@@ -62,7 +62,7 @@ def test_under_trust_forces_review():
 
 def test_decision_is_bound_to_the_request_hash_and_policy_version():
     d = evaluate_action(preq("flag_sample", "unresolved", .5, 1, False), POL, NOW)
-    assert d.action_hash == "sha256:" + "a" * 64 and d.policy_version == "policy-1.5" and d.request_id == "R1"
+    assert d.action_hash == "sha256:" + "a" * 64 and d.policy_version == "policy-1.6" and d.request_id == "R1"
 
 
 def test_decision_expiry_follows_the_policy_table():
@@ -144,5 +144,25 @@ def test_scored_case_is_unchanged_by_the_flag_only_rule():
     assert d.outcome == "allow"
 
 
-def test_policy_version_is_1_4():
-    assert POL["version"] == "policy-1.5"
+def test_policy_version_is_1_6():
+    assert POL["version"] == "policy-1.6"
+
+
+
+# policy-1.6 (10 Dec 2026): a visit or an office check opens a cancellable work order and changes no data or asset:
+# the agent may open it alone. Repairs, customer notices and asset changes stay with a person.
+@pytest.mark.autonomy
+@pytest.mark.parametrize("action", ["request_inspection", "security_check", "billing_review"])
+def test_the_agent_may_send_a_technician_or_ask_steg_for_a_check_alone(action):
+    pol = load_policy(POLICY_PATH)
+    for basis in ("scored", "model_only", "physics_unscored"):
+        d = evaluate_action(preq(action, "unresolved", .40, 1, None, basis=basis), pol, NOW)
+        assert d.outcome == "allow" and d.authority == "auto", (basis, d.reason)
+    assert evaluate_action(preq(action, "unresolved", .40, 1, None, age=10_000), pol, NOW).outcome == "deny"
+
+
+@pytest.mark.autonomy
+@pytest.mark.parametrize("action", ["dispatch_crew", "notify_customers", "relief_plan", "remote_meter_restart",
+                                    "recalibrate_meter", "isolate_load"])
+def test_repairs_notices_and_asset_changes_stay_with_a_person(action):
+    assert evaluate_action(preq(action, "physical_event", .99, 3, False), load_policy(POLICY_PATH), NOW).outcome == "review"

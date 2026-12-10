@@ -212,7 +212,7 @@ def test_the_platform_lists_work_orders_and_says_what_is_ranked(svc):
     assert client.get("/v1/platform/workorders").status_code == 401
     assert client.get("/v1/platform/workorders", headers=OPR).json()["work_orders"] == []
     a = client.get(f"/v1/platform/actions/{res.investigation_id}", headers=OPR).json()
-    assert a["actions_version"].startswith("sha256:") and a["policy_version"] == "policy-1.5"
+    assert a["actions_version"].startswith("sha256:") and a["policy_version"] == "policy-1.6"
     assert [r["rank"] for r in a["ranked"]] == list(range(1, len(a["ranked"]) + 1))
     insp = next(r for r in a["ranked"] if r["action"] == "request_inspection")
     assert insp["state"] == "awaiting_approval" and insp["policy_outcome"] == "review" and insp["work_order"]["where"]
@@ -256,3 +256,14 @@ def test_the_scorecard_route_reports_value_delivered_and_counts_what_was_not_com
     v = client.get("/v1/platform/scorecard", headers=OPR).json()["value_delivered"]
     assert v["actions"]["approved"] == 1 and v["not_computable"] == 1        # an inspection has no value model: said so
     assert sum(v["units"].values()) == 0
+
+
+@pytest.mark.autonomy
+def test_the_agent_sends_a_technician_alone_and_tells_steg_why(svc):
+    client, app, *_ = svc
+    wos = [w for w in app.state.store.workorders() if w["action"] == "request_inspection"]
+    assert len(wos) == 1 and wos[0]["status"] == "open"                       # no person approved it: policy-1.6
+    threads = client.get("/v1/platform/requests", headers={"X-API-Key": "k-operator"}).json()["requests"]
+    [t] = [x for x in threads if x["origin"] == "agent"]
+    assert t["house"] == wos[0]["node_id"] and t["status"] == "open"
+    assert wos[0]["work_order_id"] in t["messages"][0]["text"] and "Why:" in t["messages"][0]["text"]

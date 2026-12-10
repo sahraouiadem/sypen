@@ -84,7 +84,7 @@ export default function WorkOrdersPage() {
 
   return (
     <>
-      <PageTitle title="Work orders" sub="What a person is asked to do once an action is approved. The agent never marks one done: a person does, or the inspector's report on the visit that was asked for." />
+      <PageTitle title="Work orders" sub="What a person is asked to do. The AI agent may send a technician or ask for a check on its own (you can cancel it); repairs and the rest wait for your approval. The agent never marks one done: a person does, or the inspector's report." />
       <Waiting />
       <Async q={q} what="the work orders">{(d) => {
         const total = Object.values(d.counts).reduce((a, b) => a + b, 0);
@@ -101,7 +101,7 @@ export default function WorkOrdersPage() {
             </div>
             <Card>
               {rows.length === 0 ? (
-                <p className="p-6 text-[13px] text-muted">{total ? "No work order has this status." : "No work order yet. Approve a visit above and its work order opens here."}</p>
+                <p className="p-6 text-[13px] text-muted">{total ? "No work order has this status." : "No work order yet. The AI agent opens one when it sends a technician or asks for a check; you approve the others above."}</p>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-[13.5px]">
@@ -116,7 +116,8 @@ export default function WorkOrdersPage() {
                         return (
                           <tr key={w.work_order_id} className="border-b border-line align-top last:border-0">
                             <td className="num whitespace-nowrap py-3 pl-5 pr-4 text-muted">{w.work_order_id}</td>
-                            <td className="px-4 py-3"><b className="font-medium">{actionName(w.action)}</b><p className="mt-0.5 max-w-sm text-[12.5px] text-muted">{w.what}</p></td>
+                            <td className="px-4 py-3"><b className="font-medium">{actionName(w.action)}</b><p className="mt-0.5 max-w-sm text-[12.5px] text-muted">{w.what}</p>
+                              <p className="mt-1">{w.approval_id ? <Chip>approved by {w.approver_id}</Chip> : <Chip tone="brand">sent by the AI agent alone</Chip>}</p></td>
                             <td className="whitespace-nowrap px-4 py-3">{houseName(w.where)}</td>
                             <td className="px-4 py-3">{w.who}</td>
                             <td className="num whitespace-nowrap px-4 py-3">{dataClock(w.due)}</td>

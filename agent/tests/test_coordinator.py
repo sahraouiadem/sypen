@@ -101,7 +101,7 @@ def test_a_verdict_becomes_a_valid_scoped_request(tmp_path):
     assert scope.check(req.scope_token, "H12") and not scope.check(req.scope_token, "H99")
     assert req.constraints.max_checks == 3 and req.constraints.deadline == NOW + timedelta(seconds=default_config().investigation.deadline_s)
     assert set(req.constraints.allowed_actions) == {a.value for a in c.ActionType}
-    assert req.constraints.policy_version == "policy-1.5"
+    assert req.constraints.policy_version == "policy-1.6"
     assert store.latest_version(inc.incident_id) == 1
 
 

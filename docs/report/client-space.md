@@ -13,7 +13,7 @@ Code: `agent/energymind_agent/service/customer.py`, the store in `agent/energymi
 |---|---|---|
 | **My home** | Live power, 24 h figures (energy, highest draw, evening-peak share, supply voltage against the band), advice computed from the house's own readings, the consumption chart (and the house's solar output when it has panels), a 3D view of the home (panels and battery drawn only when the grid data says the house has them) | `GET /v1/customer/home`, `GET /v1/customer/series` |
 | **Alerts on my home** | One alert per incident (its newest version: a re-examination supersedes the earlier ones). Each alert gives the plain-words verdict, the detector's label and confidence, and **what the AI agent found**: the causes it supports, those still open, those ruled out, how many checks it ran, how many neighbouring homes it compared (never named: every other house id in the explanation becomes "a neighbouring home"), the agent's full reasoning (folded), the actions it took alone (reversible), and who decides. The client can agree or disagree, with a comment; STEG sees the answer on the case | `GET /v1/customer/messages`, `GET /v1/customer/messages/{id}`, `POST .../reply` |
-| **Requests to STEG** | Free-text requests; the operator answers them on *Client requests* | `GET/POST /v1/customer/requests` |
+| **Requests to STEG** | A real conversation: the client writes, STEG answers, the client answers back, until STEG closes it. STEG can also write first to one household. Each side sees whose turn it is. The agent's own requests to STEG never show here | `GET/POST /v1/customer/requests`, `POST /v1/customer/requests/{id}/messages`; operator: `POST /v1/platform/requests` (write first), `/{id}/reply`, `/{id}/close` |
 | **My equipment** | What the meter shows is installed (meter, solar, battery), and the devices the client **declares** (kind, power in W, hours a day; at most 30). Add and remove | `GET/POST /v1/customer/equipment`, `DELETE /v1/customer/equipment/{id}` |
 | **Weekly report** | The last 7 days from the house's own meter: by day, by hour of day (evening peak marked), against the week before; the share each declared device would explain; the week's alerts; print or save as PDF | `GET /v1/customer/report` |
 
@@ -43,5 +43,5 @@ them change it.
 
 ## Audit entries
 
-`customer_reply`, `customer_request`, `customer_consent`, `equipment_added`, `equipment_removed`: ids, house, sizes and
+`customer_reply`, `customer_request`, `customer_message`, `request_opened`, `request_replied`, `request_closed`, `customer_consent`, `equipment_added`, `equipment_removed`: ids, house, sizes and
 booleans only, never a reading or a comment's text.

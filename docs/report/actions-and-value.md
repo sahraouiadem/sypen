@@ -4,26 +4,46 @@ EnergyMind does not only say what is wrong. For each case it proposes what a per
 worth, and turns an approval into a **work order** someone carries out. This page says what each action is, how every
 value is computed, which numbers are assumptions, and what is **not** claimed.
 
-Files: `agent/configs/policy.yaml` (policy-1.5: authority, expiry), `agent/configs/actions.yaml` (what answers what, the
+Files: `agent/configs/policy.yaml` (policy-1.6: authority, expiry, `auto_dispatch`), `agent/configs/actions.yaml` (what answers what, the
 evidence required, the value model, the work order), `agent/configs/value.yaml` (the parameters),
 `agent/configs/locales/*.yaml` (texts, en / fr / ar), `agent/energymind_agent/coordination/value.py` (the formulas),
 `agent/energymind_agent/case/field_actions.py` (selection, ranking, claim check), contract 2.7.0
 (`ActionValue`, `RankedAction`, `WorkOrder`).
 
+## What the agent does alone (policy-1.6, 10 Dec 2026)
+
+The agent may **send a technician** (`request_inspection`) or **ask STEG to check something** (`security_check`: the
+metering team checks seals and links; `billing_review`: the billing office reviews the accounts) **without waiting for a
+person**. These three are listed in `auto_dispatch`. Each one:
+
+- opens a work order at once (*Work orders* shows "sent by the AI agent alone"), which a person can cancel;
+- writes a message to STEG's inbox (*Client requests*, filter "From the AI agent"): the work order, who goes where, the
+  due time, and why (the causes the investigation supports, or "the checks did not settle the cause"). A client never
+  sees these internal messages;
+- changes no data and no asset. Evidence that is too old is still refused (`deny`).
+
+Repairs (`dispatch_crew`), customer notices, relief plans, the meter restart, recalibration and isolation still wait for a
+person. In the action table every action keeps `authority: human`: `auto_dispatch` alone grants the exception, so removing
+a name from that list puts the action back behind an approval. Tests: `test_policy.py`
+(`test_the_agent_may_send_a_technician_or_ask_steg_for_a_check_alone`,
+`test_repairs_notices_and_asset_changes_stay_with_a_person`), `test_value_delivery.py`
+(`test_the_agent_sends_a_technician_alone_and_tells_steg_why`). The approval-machinery tests run with the list empty
+(`tests/conftest.py`), because they exercise approvals on `request_inspection`.
+
 ## The rules that did not change
 
 - Nothing text says moves a cause or a number. Values are deterministic code on evidence the agent already gathered; the
   model's recommendation never sets one.
-- Every action below is `authority: human`. The invariant "only reversible actions are automatic" stays: none of the
-  new actions is automatic, none changes data, and only `remote_meter_restart` changes an asset (`mutates_asset: true`),
+- Every action below is `authority: human` in the table; only the three in `auto_dispatch` (above) may run alone. The
+  invariant "only reversible actions are automatic" stays: a work order can be cancelled, none of these changes data, and only `remote_meter_restart` changes an asset (`mutates_asset: true`),
   so it is refused while several causes are open and runs in the sandbox with a rollback description.
-- A person approves each action; the first decision wins; an approval opens at most one work order. The policy answers
-  `review` for all of them, and `deny` if its table does not know the action or the evidence is too old.
+- A person approves each of the other actions; the first decision wins; an approval opens at most one work order. The
+  policy answers `review` for them, and `deny` if its table does not know the action or the evidence is too old.
 - The detector's label and confidence are copied, never changed. Nothing here reads a label of the truth.
 
 ## The actions
 
-Expiry is how long an approval stays possible (policy-1.5, provisional, to be confirmed by governance).
+Expiry is how long an approval stays possible (policy-1.6, provisional, to be confirmed by governance).
 
 | Action | What it is | Answers | Needs on file (evidence ids cited) | Expiry |
 |---|---|---|---|---|

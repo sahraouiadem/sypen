@@ -41,6 +41,10 @@ def evaluate_action(req: c.PolicyRequest, pol: dict, now: datetime, *, action_ov
     if req.evidence_age_s > pol["max_evidence_age_s"]:
         return _decision(req, pol, now, "deny",
                          f"evidence too old ({req.evidence_age_s}s > {pol['max_evidence_age_s']}s)", exp)
+    if action in pol.get("auto_dispatch", []) and not spec.get("mutates_asset"):
+        return _decision(req, pol, now, "allow",
+                         f"'{action}': the agent sends someone to check; a cancellable work order, no data or asset changed",
+                         exp)
     if req.lead_basis in pol.get("flag_only_bases", []) and action != "flag_sample":
         return _decision(req, pol, now, "review",
                          f"'{action}' on a {req.lead_basis} case: only flagging is automatic, a human decides", exp)

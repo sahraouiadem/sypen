@@ -93,6 +93,20 @@ class SandboxExecutor:
                         version=req.expected_incident_version, idempotency_key=req.idempotency_key,
                         approval_id=req.approval_id, approver_id=self._approver(req.approval_id), now=now)
 
+    def _tell_steg(self, wo: dict, action: c.ProposedAction, proposal: c.Proposal, now) -> None:
+        """The agent acted alone (policy auto_dispatch): it writes to STEG's inbox what it sent, where, and why, so a
+        person can cancel the work order. Never to the customer (the thread's origin is the agent)."""
+        supported = sorted({str(getattr(h.kind, "value", h.kind)).replace("_", " ") for h in proposal.hypotheses
+                            if h.status == "supported"})
+        why = f"the investigation supports {', '.join(supported)}" if supported else "the checks did not settle the cause"
+        text = (f"I opened work order {wo['work_order_id']}: {wo['who']} to {wo['node_id']}. {wo['what']} "
+                f"Due {wo['due'][:16].replace('T', ' ')}. Why: {why}. Cancel it on Work orders if it is not needed.")
+        try:
+            self.store.request_open(wo["node_id"], f"The AI sent: {str(action.action).replace('_', ' ')}", text, "agent",
+                                    now.isoformat(), by="agent")
+        except Exception:  # noqa: BLE001 - the work order is the effect; a missing note never undoes it
+            pass
+
     def _apply(self, action: c.ProposedAction, incident_id: str, req: c.ExecutionRequest, now,
                proposal: c.Proposal) -> tuple[str, str]:
         node, chans = action.scope.node_id, list(action.scope.channels)
@@ -101,6 +115,8 @@ class SandboxExecutor:
                       window_start=w0, window_end=w1, expires_at=action.expires_at, now=now)
         eid = "Q-" + c.sha256_of(req.idempotency_key)[7:19]
         wo = self._work_order(action, incident_id, req, now, proposal)
+        if wo and not req.approval_id:
+            self._tell_steg(wo, action, proposal, now)
         if action.action in c.MUTATING_ACTIONS:
             self.ledger.record(eid, detail={"sandbox": True, "rollback": ROLLBACK.get(action.action, "")}, **common)
             return "succeeded", (f"sandbox: no physical effect (record {eid}; rollback: {ROLLBACK.get(action.action, '')})"

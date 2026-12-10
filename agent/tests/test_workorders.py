@@ -111,16 +111,19 @@ def test_an_override_to_a_field_action_opens_its_work_order_from_the_template(tm
     assert over["action_hash"] == h and over["executed_hash"] == crew.action_hash
 
 
-# ---------------------------------------------------------------- the field actions need a person
+# ------------------------------------- the field actions need a person, except a check the agent may send alone
+@pytest.mark.autonomy
 @pytest.mark.parametrize("action", FIELD)
-def test_a_field_action_is_always_human_and_never_automatic(action):
+def test_a_field_action_needs_a_person_unless_it_only_sends_someone_to_check(action):
     pol = load_policy(POLICY_PATH)
     assert pol["actions"][action]["authority"] == "human"
+    alone = action in pol["auto_dispatch"]
+    assert alone == (action in ("security_check", "billing_review"))
     for label in ("measurement_problem", "physical_event", "unresolved", "normal"):
         for conf in (0.0, 0.5, 0.99):
             for basis in ("scored", "model_confirmed", "physics_unscored", "model_only"):
                 d = evaluate_action(preq(action, label, conf, 3, False, basis=basis), pol, NOW)
-                assert d.outcome == "review" and d.authority == "human"
+                assert (d.outcome, d.authority) == (("allow", "auto") if alone else ("review", "human"))
 
 
 @pytest.mark.parametrize("action", FIELD)

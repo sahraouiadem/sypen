@@ -1,4 +1,4 @@
-version: "policy-1.5"
+version: "policy-1.6"
 # policy-1.0 from the Phase 1 repository + per-action evaluation inputs (docs/IMPLEMENTATION_PLAN.md, Task 8).
 # Provisional values, to be confirmed by governance (plan Q4): max_evidence_age_s.
 thresholds:
@@ -22,6 +22,11 @@ consequence_unknown_review: true
 # policy-1.4 (2026-11-18): a case opened by physics alone (no calibrated confidence) or by the model alone (no law broken)
 # may only flag automatically; every other action goes to a person.
 flag_only_bases: [physics_unscored, model_only]
+# policy-1.6 (2026-12-10, the user): the agent may SEND A TECHNICIAN (request_inspection) or ASK STEG TO CHECK (the
+# metering security team: security_check; the billing office: billing_review) on its own. The action table keeps `human`
+# (what they are without this list). Each opens a work order a person can cancel; none changes data or an asset; the agent also writes to STEG's inbox why it did. Evidence that is
+# too old is still refused. Repairs (dispatch_crew), customer notices, relief plans and asset changes stay with a person.
+auto_dispatch: [request_inspection, security_check, billing_review]
 # design 2026-11-28 (weighing the evidence): a case closes with the flag alone when one meter/data fault reaches
 # close_min AND is one of validated_causes AND the check/law answers raised it above the detector's own start.
 # Measured on held-out labelled events (results/agent/belief_calibration.json). v3 (2026-11-28): 21 eligible event

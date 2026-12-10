@@ -91,7 +91,7 @@ export type TrafoSeries = { t: (number | string)[]; loading_pct: (number | null)
 export type WorkOrder = {
   work_order_id: string; investigation_id: string | null; incident_id: string; incident_version: number; action: string;
   node_id: string; who: string; what: string; where: string; due: string; checklist: string[]; status: string;
-  outcome_note: string; approver_id: string; created_at: string; updated_at: string;
+  outcome_note: string; approver_id: string; approval_id?: string | null; created_at: string; updated_at: string;
 };
 export type WorkOrders = { work_orders: WorkOrder[]; counts: Record<string, number> };
 

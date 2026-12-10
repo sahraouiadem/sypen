@@ -26,6 +26,7 @@ energymind_testbench = ["static/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["live: runs against the real Groq API (needs GROQ_API_KEY)"]
+markers = ["live: runs against the real Groq API (needs GROQ_API_KEY)",
+           "autonomy: runs with the shipped policy's auto_dispatch (the agent sends a technician alone)"]
 addopts = "-q"
 filterwarnings = ["ignore::DeprecationWarning:langsmith.*"]

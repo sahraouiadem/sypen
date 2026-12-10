@@ -38,3 +38,17 @@ Full write-up of the client side: `docs/report/client-space.md`.
   covered by `tests/test_value_delivery.py`.
 - Houses with no consent answer stay visible to the operator; strict opt-in is a one-line change in
   `service/platform.py` (`house_series_route`).
+
+## Later the same day (session 5, part 2)
+
+- **A case shows the investigation's result**, not the detector's doubt: *Real grid event*, *Data problem*, *Normal, no
+  fault*, *To check on site* (nothing settled, or causes pointing two ways), *Investigating* while the agent works
+  (`result_of` in `service/cases.py`). "I don't know yet" is gone from every screen; the detector's own "unsure below
+  55 %" stays on its confidence bar only.
+- **Requests are real conversations** (`request_messages` table): client and STEG answer each other until STEG closes the
+  thread; STEG can write first to one household; whose turn it is shows on both sides. Older requests read unchanged.
+- **policy-1.6: the agent sends a technician or asks STEG for a check alone** (`auto_dispatch`: `request_inspection`,
+  `security_check`, `billing_review`). It opens a cancellable work order and writes why in STEG's inbox (origin
+  `agent`, never shown to a client). Repairs, notices, relief plans and asset changes still wait for a person. Details
+  and tests: `docs/report/actions-and-value.md`. The approval-machinery tests run with `auto_dispatch` empty
+  (`tests/conftest.py`, marker `autonomy` for the tests of the shipped list).
