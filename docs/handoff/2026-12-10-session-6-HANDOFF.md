@@ -168,3 +168,17 @@ rerun this session (last full run: 77 files pass, live Groq tests excluded).
   is sent (`_opened_at`, clock mode; the recorded-scenario mode is unchanged). Services suite passes.
 - Measured after the fix in demo mode: House 13 investigated in 75 s (8 LLM calls), waits for the operator's
   approval; House 04 in 55 s (12 calls), closed by the agent alone. Anomalies come every few minutes of real time.
+
+## Part 5 (same day): the showcase film
+
+- `demo-video/showcase/sypen-showcase.mp4` (2:34, 1080p, 124 MB) and `sypen-showcase-web.mp4` (52 MB). Git-ignored.
+- Sources in `demo-video/showcase/film/`: `narration.json` + `tts.py` (Piper), `mix.py` (timeline.json, score, mix), `Sypen.tsx`
+  (Remotion), `opener/` (Lemo-Opuscar, Circuit Board style). Stills: `demo-video/scripts/showcase.mjs` → `showcase/shots/`.
+  Rebuild: tts.py, mix.py, copy Sypen.tsx + timeline.json to `skill-downloads/openmontage/remotion-composer/src/sypen/`, then
+  `npx remotion render src/sypen/Sypen.tsx Sypen <out.mp4> --public-dir=<film/public>` (about 15 minutes).
+- Hero case: House 01 outage `INV-INC-FDR-1.run-fe0a332982-6-0359-2` (simulated inspection: outage confirmed; crew approved).
+- Not to show as a success: `...817a24cc67-7-0375` (all-feeder voltage transient; the agent said sensor bias, the inspection found no
+  fault). Its Noosphere card N-f45a897261 was withdrawn. By mistake N-6dd7bea2d4 ("Delay or replay") was withdrawn too: one card
+  ("Outage") is left in circulation.
+- Fixed: an action a person approved was labelled "by the AI alone" (`58adbce`).
+- Live scorecard, simulated inspections: 17 found a cause the agent kept, 20 did not.
