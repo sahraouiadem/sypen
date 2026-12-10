@@ -111,3 +111,49 @@ rerun this session (last full run: 77 files pass, live Groq tests excluded).
 - Recording is paused at the user's request. Best take: `demo-video/take8.webm` (2:49); its Arabic scene still shows
   loading bars (the script fix, waiting for the reload, is in `record2.mjs` but not re-recorded). Takes were recorded
   before the SYPEN rename.
+
+## Part 3 (same day): the demo version
+
+**State:** the platform runs in demo mode (`scripts\demo.ps1`). Nothing pushed; last commit `b26d4da`.
+
+### Start for recording
+
+1. Docker Desktop running.
+2. `powershell -ExecutionPolicy Bypass -File scripts\demo.ps1`: the platform with `SYPEN_DEMO_FAST`:
+   - the stream clock steps every 10-30 s while the agent investigates (yaml pace 120-600 s unchanged for `up.ps1`);
+   - an event investigates only its 2 most confident houses (`_top_nodes` in `stream.py`): an 11-house event ran
+     11 investigations at once and spent every key's per-minute budget.
+3. http://127.0.0.1:8000/platform/ ; keys in `agent/.stack.env` (operator, CUSTOMER_KEY_1/2/3, TECH_MANAGER_KEY).
+4. The script to follow: `docs/demo-script.md` (3 minutes, one goal of the TSYP14 brief per minute; what to say).
+
+### Groq: why investigations are slow today
+
+- All 15 original keys spent their **daily** quota of `openai/gpt-oss-120b` (200,000 tokens per day per key; used
+  196-198k on 2026-12-10 by recording takes and live runs). Groq answers 429 "tokens per day", retry in ~1 h; the
+  quota refills over a rolling 24 h.
+- The user added a 16th key (first in `GROQ_API_KEYS` in `.env`, git-ignored). Alone it gives 8,000 tokens a minute:
+  an investigation (~13 calls, ~90k tokens) took ~8 minutes and its day allows 2-3 investigations.
+- With the 16 keys fresh, an investigation takes about a minute. **Record tomorrow**, or open finished cases (their
+  "Replay step by step"), or add keys from other Groq accounts.
+- Check a key's daily budget: a ~6,000-token request answers 429 with "Used N" when the day is spent; a tiny
+  request still passes and misleads.
+
+### What changed in this part
+
+- Labels: "To check on site" → **"Handed to a technician"**; the house's second meter → **"Check meter"**;
+  "(copied, never recomputed)" removed from the detector verdict sentence (locales EN/FR/AR; old stored cases are
+  cleaned when shown).
+- **Client equipment:** when the only supported causes are the client's own battery, PV or inverter (family
+  `asset`), the result is `equipment` ("Client equipment"; FR "Équipement du client", AR "تجهيزات الحريف"), the case
+  says "The AI sent the client an SMS" (the client space's simulated SMS; no real SMS, no audited action), and Live
+  lists it under "Recently handled". Battery and meter both supported stays "Handed to a technician".
+- Design: a symbol on each result chip (`components/Icons.tsx`), a warning sign on the Emergencies and Data problems
+  tiles when not zero, an emergency pulses, new alerts slide in; reduced motion stops all of it.
+- Sign-in page: no jury note, no TSYP14 footnote.
+
+### Next
+
+1. Record the demo (by the user) on a day the keys are fresh, following `docs/demo-script.md`.
+2. Optional: demo mode on a model with its own quota (e.g. `openai/gpt-oss-20b`), only if the user decides; the
+   report states gpt-oss-120b.
+3. Push only when the user says so.
