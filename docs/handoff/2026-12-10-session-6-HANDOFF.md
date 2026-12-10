@@ -99,3 +99,15 @@ approves the House 02 row); the only one left was `dispatch_crew` on House 02.
 
 `test_value_delivery.py`, `test_platform.py`, `test_engine.py` pass after the fixes. The full suite was not
 rerun this session (last full run: 77 files pass, live Groq tests excluded).
+
+## Part 2 (same day)
+
+- Case lists are fast: a finished case's row is built once (`incident_rows`, 9.5 s → 1.5 s a call). Commit `8e42cb0`.
+- The platform is called **SYPEN** in the interface: logo `components/Logo.tsx` (`Mark`), favicon `app/icon.svg`,
+  logo file `public/sypen-logo.svg`. The code, the services and the repo keep the name EnergyMind. Commit `36953ef`.
+- The sign-in page now introduces SYPEN: what it does, detect → investigate → act, the detector figures (84 % of
+  anomalous steps raise an alarm, 79 % of alarms are real, measured on the simulated feeder), and the three spaces.
+- Live: "Recently handled by the agent" lists the latest finished cases from every run under the open alerts.
+- Recording is paused at the user's request. Best take: `demo-video/take8.webm` (2:49); its Arabic scene still shows
+  loading bars (the script fix, waiting for the reload, is in `record2.mjs` but not re-recorded). Takes were recorded
+  before the SYPEN rename.
