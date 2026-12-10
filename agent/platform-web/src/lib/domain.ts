@@ -19,7 +19,7 @@ export const RESULT_TEXT: Record<Result, { title: string; blurb: string }> = {
   real: { title: "Real grid event", blurb: "The investigation found the network really changed. Grid action may be needed." },
   data: { title: "Data problem", blurb: "The investigation found the grid fine and a measurement wrong. No grid action." },
   normal: { title: "Normal, no fault", blurb: "The investigation found normal life: a new load, the sun, a model artefact." },
-  check: { title: "To check on site", blurb: "The checks point two ways or settle nothing: a technician's visit decides." },
+  check: { title: "Handed to a technician", blurb: "The checks point two ways or settle nothing: a technician's visit decides." },
   pending: { title: "Investigating", blurb: "The agent is testing the detector's suspicion against the grid's physics." },
 };
 /** The investigation's result; an older row without one is read from the detector and its phase. */
