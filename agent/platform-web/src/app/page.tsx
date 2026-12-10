@@ -67,7 +67,6 @@ export default function SignIn() {
             <li className="flex gap-3"><span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#fde047]" /><span><b className="font-semibold text-white">Customer</b> · their own home only, in plain words, in English, French or Arabic</span></li>
           </ul>
         </div>
-        <p className="relative text-[12px] text-white/60">TSYP14 Phase 2 · figures measured on a simulated SimBench feeder adapted to Tunisia, with injected anomalies: not field results.</p>
       </section>
       <section className="flex items-center justify-center bg-canvas p-8">
         <form onSubmit={submit} className="em-in w-full max-w-sm rounded-2xl border border-line bg-white p-8 shadow-pop">
