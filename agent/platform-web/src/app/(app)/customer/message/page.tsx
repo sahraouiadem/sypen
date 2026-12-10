@@ -17,6 +17,7 @@ const KIND_WORDS: Record<Result, string> = {
   normal: tr("The investigation found normal use: nothing is wrong."),
   check: tr("The checks did not settle it, so a technician checks on site."),
   pending: tr("The AI agent is investigating now; its result appears here."),
+  equipment: tr("The fault is on your own equipment (battery, solar panels or inverter), not on the network. We sent you an SMS."),
 };
 
 function Agree({ m, id }: { m: MsgDetail; id: string }) {

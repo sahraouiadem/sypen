@@ -13,13 +13,14 @@ export function kindOf(label: string | null | undefined, confidence: number | nu
   return label === "physical_event" ? "real" : "data";
 }
 /** What the INVESTIGATION concluded (service/cases.py result_of): the screens show this, not the detector's doubt. */
-export type Result = "real" | "data" | "normal" | "check" | "pending";
+export type Result = "real" | "data" | "normal" | "check" | "pending" | "equipment";
 export type Family = Result | "manip";
 export const RESULT_TEXT: Record<Result, { title: string; blurb: string }> = {
   real: { title: "Real grid event", blurb: "The investigation found the network really changed. Grid action may be needed." },
   data: { title: "Data problem", blurb: "The investigation found the grid fine and a measurement wrong. No grid action." },
   normal: { title: "Normal, no fault", blurb: "The investigation found normal life: a new load, the sun, a model artefact." },
   check: { title: "Handed to a technician", blurb: "The checks point two ways or settle nothing: a technician's visit decides." },
+  equipment: { title: "Client equipment", blurb: "A fault of the client's own battery, solar panels or inverter: the grid is fine. The AI tells the client by SMS." },
   pending: { title: "Investigating", blurb: "The agent is testing the detector's suspicion against the grid's physics." },
 };
 /** The investigation's result; an older row without one is read from the detector and its phase. */
@@ -58,6 +59,7 @@ export function urgency(r: Incident): number {
   const p = phaseOf(r), k = familyOf(r);
   if (p === "closed" || p === "superseded") return 3;
   if (k === "real") return 0;
+  if (k === "equipment") return 2;                    // the client's own equipment: the AI tells the client
   if (k === "pending") return kindOf(r.label, r.confidence) === "real" ? 0 : 2;   // while the agent works: the detector's side
   if (k === "manip" || k === "check" || p === "person") return 1;
   return 2;
@@ -72,7 +74,7 @@ export function headline(r: Pick<Incident, "causes" | "label" | "confidence" | "
   const sup = r.causes?.supported ?? [];
   const k = resultOf(r);
   if (sup.length) return k === "check" && sup.length > 1 ? `${cap(causeName(sup[0]))} or ${causeName(sup[1])}` : cap(causeName(sup[0]));
-  return { real: "A grid event", data: "A measurement problem", normal: "Normal behaviour", check: "An unusual reading to check on site", pending: "Under investigation" }[k];
+  return { real: "A grid event", data: "A measurement problem", normal: "Normal behaviour", check: "An unusual reading to check on site", pending: "Under investigation", equipment: "A fault of the client's own equipment" }[k];
 }
 export const who = (r: Pick<Incident, "node" | "nodes">) => `${r.node ? houseName(r.node) : "Feeder"}${(r.nodes || []).length > 1 ? ` +${r.nodes.length - 1}` : ""}`;
 

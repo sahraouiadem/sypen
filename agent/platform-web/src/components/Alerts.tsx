@@ -7,13 +7,14 @@ import { ago, pct } from "@/lib/words";
 import { Card, Chip, Dot, Loading, Unavailable, cx, type Tone } from "./ui";
 import { why } from "@/lib/api";
 
-export const KIND_TONE: Record<Family, Tone> = { real: "danger", data: "info", normal: "ok", check: "warn", pending: "brand", manip: "warn" };
+export const KIND_TONE: Record<Family, Tone> = { real: "danger", data: "info", normal: "ok", check: "warn", equipment: "warn", pending: "brand", manip: "warn" };
 export const KindChip = ({ kind }: { kind: Family }) => <Chip tone={KIND_TONE[kind]}>{(kind === "manip" ? MANIP_TEXT : RESULT_TEXT[kind]).title}</Chip>;
 
 export function WhoDecides({ row }: { row: Incident }) {
   const p = phaseOf(row);
-  if (p === "person") return <Chip tone="warn">You decide</Chip>;
   if (p === "investigating") return <Chip tone="brand">The agent is on it</Chip>;
+  if (familyOf(row) === "equipment") return <Chip tone="ok">The AI sent the client an SMS</Chip>;   // the client's own equipment
+  if (p === "person") return <Chip tone="warn">You decide</Chip>;
   if (p === "fallback") return <Chip tone="warn">Flagged for a person</Chip>;
   return <Chip tone="ok">Closed</Chip>;
 }
@@ -27,7 +28,7 @@ export function openForSteg(rows: Incident[]) {
 
 /** The latest cases the agent finished (any run): Live shows the work done, not only what is still open. */
 export function handledForSteg(rows: Incident[], n = 12) {
-  return rows.filter((r) => forSteg(r) && urgency(r) === 3 && phaseOf(r) !== "superseded").sort((a, b) => (b.updated_at > a.updated_at ? 1 : -1)).slice(0, n);
+  return rows.filter((r) => ((forSteg(r) && urgency(r) === 3) || familyOf(r) === "equipment") && phaseOf(r) !== "superseded").sort((a, b) => (b.updated_at > a.updated_at ? 1 : -1)).slice(0, n);
 }
 
 export default function AlertsColumn({ rows, handled, error, loading, className }: { rows?: Incident[]; handled?: Incident[]; error?: Error | null; loading: boolean; className?: string }) {

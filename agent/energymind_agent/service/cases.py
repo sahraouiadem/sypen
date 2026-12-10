@@ -51,12 +51,12 @@ def model_check(st: dict) -> dict | None:
 
 
 _WORKING = {"evidence_received", "investigating", "retrieving", "proposing", "policy_evaluated"}
-_RESULT = {"grid": "real", "asset": "real", "measurement": "data", "benign": "normal", "model": "normal"}
+_RESULT = {"grid": "real", "asset": "equipment", "measurement": "data", "benign": "normal", "model": "normal"}
 
 
 def result_of(state: str, supported: list[str]) -> str:
     """What the investigation concluded, said once for every screen: pending while the agent works; the family of the
-    causes it supports (real, data, normal); 'check' when nothing is settled or the causes point two ways (an on-site
+    causes it supports (real, data, normal, equipment: the client's own PV, battery or inverter); 'check' when nothing is settled or the causes point two ways (an on-site
     check decides, never a guess)."""
     if state in _WORKING:
         return "pending"

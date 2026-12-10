@@ -13,7 +13,7 @@ export const TONE: Record<Kind, Tone> = { real: "danger", data: "info", unknown:
 export function KindCards({ kind }: { kind: Family }) {
   return (
     <div className="grid grid-cols-3 gap-3" role="group" aria-label="What the evidence says">
-      {([kind === "manip" ? "manip" : "real", "data", ["normal", "check", "pending"].includes(kind) ? kind : "check"] as Family[]).map((k) => {
+      {([kind === "manip" ? "manip" : "real", "data", ["normal", "check", "pending", "equipment"].includes(kind) ? kind : "check"] as Family[]).map((k) => {
         const on = k === kind, t = k === "manip" ? MANIP_TEXT : RESULT_TEXT[k as Result];
         return (
           <div key={k} aria-current={on ? "true" : undefined}

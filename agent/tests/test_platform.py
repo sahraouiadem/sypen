@@ -481,7 +481,8 @@ def test_a_case_shows_the_investigations_result_not_the_detectors_doubt():
     from energymind_agent.service.cases import result_of
     assert result_of("investigating", []) == "pending"
     assert result_of("closed", ["grid_voltage_event"]) == "real"
-    assert result_of("awaiting_approval", ["battery_charge_failure"]) == "real"
+    assert result_of("awaiting_approval", ["battery_charge_failure"]) == "equipment"   # the client's own battery
+    assert result_of("closed", ["battery_charge_failure", "battery_discharge_failure"]) == "equipment"
     assert result_of("closed", ["sensor_bias:v", "frozen_or_dropout:p"]) == "data"
     assert result_of("closed", ["benign_pv_ramp"]) == "normal"
     assert result_of("closed", ["model_mismatch"]) == "normal"
