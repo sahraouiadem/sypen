@@ -12,6 +12,7 @@ import { useGet } from "@/lib/hooks";
 import { useMe } from "@/lib/session";
 import type { Actions, Detail, Incident, Trace } from "@/lib/types";
 import { ago, cap, causeName, houseName, LABELS, modelCheckText, pct, sentence, toolSentence } from "@/lib/words";
+import { plainCase } from "@/lib/plain";
 
 const SENTENCE_FOR: Record<Kind, string> = {
   unknown: "The detector alone was unsure; the investigation below gives the result.",
@@ -169,9 +170,12 @@ export default function CaseView({ id }: { id: string }) {
               <h1 className="mt-2 text-[28px] font-semibold leading-tight tracking-tight">{node ? `${houseName(node)} · ` : ""}{title}</h1>
               <div className="mt-5"><KindCards kind={row ? familyOf(row) : kind === "unknown" ? "check" : kind} /></div>
               <div className="mt-6 space-y-4">
-                <p className="text-[14.5px] leading-[1.7] text-ink/90">
+                {p && p.explanation.generator !== "llm" ? <>
+                  <dl className="space-y-3">{plainCase(det).map((x) => <div key={x.title}><dt className="text-[12px] font-semibold uppercase tracking-[0.06em] text-muted">{x.title}</dt><dd className="mt-0.5 text-[16px] leading-[1.6] text-ink">{x.text}</dd></div>)}</dl>
+                  <details className="text-[13px] text-muted"><summary className="cursor-pointer font-medium text-brand">Technical details</summary><p className="mt-2 leading-[1.7]">{p.explanation.text.replace(OLD_VERDICT_NOTE, "")}</p></details>
+                </> : <p className="text-[14.5px] leading-[1.7] text-ink/90">
                   {p?.explanation?.text?.replace(OLD_VERDICT_NOTE, "") ?? (t.data?.agent_unavailable ? `The AI model was not available for this case (${t.data.agent_unavailable}), so no written reasoning. The detector's verdict and every check already run are kept below; the readings are flagged and an inspection is requested, the safe minimum, and a person decides.` : "The agent is investigating this case. Its explanation appears here once it has checked the grid.")}
-                </p>
+                </p>}
                 {v.window?.detector?.types?.length ? <p className="text-[13px] text-muted">The detector flagged <b className="text-ink">{v.window.detector.types.map((x) => x.replaceAll("_", " ")).join(" and ")}</b> ({LABELS[v.label ?? ""] ?? v.label}).</p> : null}
                 {p?.weighed && <p className="rounded-lg bg-ok-soft/60 px-4 py-2.5 text-[13px]">Closed by the agent: {causeName(p.weighed.cause)} at {Math.round(p.weighed.p * 100)} % (threshold {Math.round(p.weighed.close_min * 100)} %, estimates from measured checks); only the reversible flag ran.</p>}
               </div>

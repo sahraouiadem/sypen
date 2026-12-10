@@ -73,7 +73,7 @@ export type Detail = {
     window?: { detector?: { types?: string[]; suggests?: string } } };
   verdicts: { node_id: string }[];
   model_check?: ModelCheck | null;
-  law_screen?: Record<string, string> | null; law_report?: { results?: { law_id: string; status: string }[] } | null;
+  law_screen?: Record<string, string> | null; law_report?: { results?: { law_id: string; status: string; check?: { observed?: number | null } | null }[] } | null;
   checks_run?: { check_id: string; outcome?: string; note?: string }[]; decisions: Record<string, { outcome?: string; reason?: string }>; executed: string[]; approved?: string[];
   attribution?: { method: string | null; items: ([string, number] | { feature: string; contribution: number })[]; limits?: string[] } | null;
   trace: (Record<string, unknown> & { type: string; ts?: string })[];
