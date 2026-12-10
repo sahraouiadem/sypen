@@ -475,3 +475,15 @@ def test_the_noosphere_macro_f1_is_read_from_the_results_file_never_typed(app_cl
     monkeypatch.setenv("EM_DETECTOR_RESULTS", str(tmp_path / "missing.json"))        # no file: no number is invented
     shared = app_client.get("/v1/platform/noosphere", headers=OPR).json()["shared"]
     assert "(not measured here)" in next(s for s in shared if s["kind"] == "detector_bundle")["example"]
+
+
+def test_a_case_shows_the_investigations_result_not_the_detectors_doubt():
+    from energymind_agent.service.cases import result_of
+    assert result_of("investigating", []) == "pending"
+    assert result_of("closed", ["grid_voltage_event"]) == "real"
+    assert result_of("awaiting_approval", ["battery_charge_failure"]) == "real"
+    assert result_of("closed", ["sensor_bias:v", "frozen_or_dropout:p"]) == "data"
+    assert result_of("closed", ["benign_pv_ramp"]) == "normal"
+    assert result_of("closed", ["model_mismatch"]) == "normal"
+    assert result_of("closed", ["grid_voltage_event", "sensor_bias:v"]) == "check"     # two families: never a guess
+    assert result_of("awaiting_approval", []) == "check"                             # nothing settled: on-site check

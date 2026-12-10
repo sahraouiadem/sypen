@@ -19,7 +19,7 @@ export type Series = { t: string[]; main_kw: (number | null)[] | null; voltage_v
 export type Reply = { house: string; agree: boolean; comment: string; at: string };
 export type Msg = {
   id: string; incident_id: string; at: string | null; audience: string; status: "open" | "closed"; title: string; what_happened: string;
-  kind: "real_event" | "data_problem" | "unknown" | "normal" | null; reply: Reply | null;
+  kind: "real" | "data" | "normal" | "check" | "pending" | null; reply: Reply | null;
 };
 export type MsgDetail = Msg & {
   what_to_do: string; confidence: number | null; who_decides: string; decided_by: "person" | "ai" | "none"; ai_did: string[];

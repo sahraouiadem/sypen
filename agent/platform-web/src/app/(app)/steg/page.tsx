@@ -8,7 +8,7 @@ import ScenarioPicker from "@/components/ScenarioPicker";
 import { DataEntering, StreamHeat } from "@/components/StreamPanels";
 import TimeChart from "@/components/TimeChart";
 import { Async, Card, Kpi, PageTitle, Unavailable } from "@/components/ui";
-import { dataClock, headline, kindOf, urgency, who } from "@/lib/domain";
+import { dataClock, familyOf, headline, urgency, who } from "@/lib/domain";
 import { useGet, useReducedMotion, useReplay } from "@/lib/hooks";
 import type { Feeder, Incident, TrafoSeries } from "@/lib/types";
 import { why } from "@/lib/api";
@@ -67,7 +67,7 @@ export default function LivePage() {
   const houses = feeder.data?.houses.length ?? 0;
   const flagged = Object.keys(info).length;
   const emergencies = open.filter((r) => urgency(r) === 0).length;
-  const dataProblems = open.filter((r) => ["data", "unknown"].includes(kindOf(r.label, r.confidence))).length;
+  const dataProblems = open.filter((r) => familyOf(r) === "data").length;
   const demand = power ? Object.values(power).reduce((a, b) => a + b, 0) : null;
 
   const tl = trafo.data;

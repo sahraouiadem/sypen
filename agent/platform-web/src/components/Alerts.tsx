@@ -1,14 +1,14 @@
 "use client";
 import Link from "next/link";
 import { useMemo } from "react";
-import { familyOf, forSteg, headline, KIND_TEXT, MANIP_TEXT, phaseOf, urgency, URGENCY, who, type Family } from "@/lib/domain";
+import { familyOf, forSteg, headline, RESULT_TEXT, MANIP_TEXT, phaseOf, urgency, URGENCY, who, type Family } from "@/lib/domain";
 import type { Incident } from "@/lib/types";
 import { ago, pct } from "@/lib/words";
 import { Card, Chip, Dot, Loading, Unavailable, cx, type Tone } from "./ui";
 import { why } from "@/lib/api";
 
-export const KIND_TONE: Record<Family, Tone> = { real: "danger", data: "info", unknown: "warn", manip: "warn" };
-export const KindChip = ({ kind }: { kind: Family }) => <Chip tone={KIND_TONE[kind]}>{(kind === "manip" ? MANIP_TEXT : KIND_TEXT[kind]).title}</Chip>;
+export const KIND_TONE: Record<Family, Tone> = { real: "danger", data: "info", normal: "ok", check: "warn", pending: "brand", manip: "warn" };
+export const KindChip = ({ kind }: { kind: Family }) => <Chip tone={KIND_TONE[kind]}>{(kind === "manip" ? MANIP_TEXT : RESULT_TEXT[kind]).title}</Chip>;
 
 export function WhoDecides({ row }: { row: Incident }) {
   const p = phaseOf(row);

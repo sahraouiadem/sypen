@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Btn, Card, CardHead, Chip, Dot, cx, type Tone } from "@/components/ui";
 import { ApiError, post, why } from "@/lib/api";
-import { KIND_TEXT, MANIP_TEXT, type Family, type Kind } from "@/lib/domain";
+import { MANIP_TEXT, RESULT_TEXT, type Family, type Kind, type Result } from "@/lib/domain";
 import type { Actions, Detail, RankedAction } from "@/lib/types";
 import { actionName, cap, checkName, lawName } from "@/lib/words";
 
@@ -13,14 +13,14 @@ export const TONE: Record<Kind, Tone> = { real: "danger", data: "info", unknown:
 export function KindCards({ kind }: { kind: Family }) {
   return (
     <div className="grid grid-cols-3 gap-3" role="group" aria-label="What the evidence says">
-      {([kind === "manip" ? "manip" : "real", "data", "unknown"] as Family[]).map((k) => {
-        const on = k === kind, t = k === "manip" ? MANIP_TEXT : KIND_TEXT[k as Kind];
+      {([kind === "manip" ? "manip" : "real", "data", ["normal", "check", "pending"].includes(kind) ? kind : "check"] as Family[]).map((k) => {
+        const on = k === kind, t = k === "manip" ? MANIP_TEXT : RESULT_TEXT[k as Result];
         return (
           <div key={k} aria-current={on ? "true" : undefined}
             className={cx("rounded-xl border px-4 py-3.5 transition-all", on
-              ? k === "real" ? "border-danger bg-danger-soft/60 ring-1 ring-danger/30" : k === "manip" ? "border-warn-bar bg-warn-soft/70 ring-1 ring-warn-bar/40" : k === "data" ? "border-info bg-info-soft/70 ring-1 ring-info/30" : "border-warn-bar bg-warn-soft/70 ring-1 ring-warn-bar/40"
+              ? k === "real" ? "border-danger bg-danger-soft/60 ring-1 ring-danger/30" : k === "manip" ? "border-warn-bar bg-warn-soft/70 ring-1 ring-warn-bar/40" : k === "data" ? "border-info bg-info-soft/70 ring-1 ring-info/30" : k === "normal" ? "border-ok bg-ok-soft/60 ring-1 ring-ok/30" : k === "pending" ? "border-brand bg-brand-soft/60 ring-1 ring-brand/30" : "border-warn-bar bg-warn-soft/70 ring-1 ring-warn-bar/40"
               : "border-line bg-slate-50 opacity-60")}>
-            <p className="flex items-center gap-2 text-[15px] font-semibold">{on && <Dot tone={k === "manip" ? "warn" : TONE[k as Kind]} />}{t.title}</p>
+            <p className="flex items-center gap-2 text-[15px] font-semibold">{on && <Dot tone={k === "manip" || k === "check" ? "warn" : k === "normal" ? "ok" : k === "pending" ? "brand" : TONE[k as Kind]} />}{t.title}</p>
             <p className="mt-1 text-[12.5px] leading-snug text-muted">{t.blurb}</p>
           </div>
         );

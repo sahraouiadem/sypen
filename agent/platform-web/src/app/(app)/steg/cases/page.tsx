@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { KindChip } from "@/components/Alerts";
 import { Async, Card, Chip, PageTitle, cx } from "@/components/ui";
-import { familyOf, headline, kindOf, phaseOf, PHASE_TEXT, urgency, URGENCY, who, type Kind } from "@/lib/domain";
+import { familyOf, headline, phaseOf, PHASE_TEXT, resultOf, urgency, URGENCY, who, type Result } from "@/lib/domain";
 import { useGet } from "@/lib/hooks";
 import type { Incident } from "@/lib/types";
 import { actionName, ago, houseName, modelCheckText, pct } from "@/lib/words";
@@ -13,8 +13,8 @@ import { actionName, ago, houseName, modelCheckText, pct } from "@/lib/words";
 const ASSET = new Set(["pv_underperformance", "battery_charge_failure", "battery_discharge_failure"]);
 const BENIGN = new Set(["benign_new_load", "benign_pv_ramp"]);
 const MANIP = new Set(["falsified_reporting", "delay_or_replay"]);
-type Filter = "all" | Kind | "manip" | "equipment" | "benign";
-const FILTERS: [Filter, string][] = [["all", "All kinds"], ["real", "Real grid event"], ["data", "Data problem"], ["manip", "Readings to verify on site"], ["unknown", "I don't know yet"], ["equipment", "Home equipment"], ["benign", "Normal life"]];
+type Filter = "all" | Result | "manip" | "equipment" | "benign";
+const FILTERS: [Filter, string][] = [["all", "All kinds"], ["real", "Real grid event"], ["data", "Data problem"], ["manip", "Readings to verify on site"], ["check", "To check on site"], ["pending", "Investigating"], ["equipment", "Home equipment"], ["benign", "Normal life"]];
 
 function matches(r: Incident, f: Filter): boolean {
   const lead = r.causes?.supported ?? [];
@@ -23,7 +23,7 @@ function matches(r: Incident, f: Filter): boolean {
   if (f === "manip") return has(MANIP);
   if (f === "equipment") return r.audience === "customer" || has(ASSET);
   if (f === "benign") return has(BENIGN);
-  return kindOf(r.label, r.confidence) === f && !has(MANIP);
+  return resultOf(r) === f && !has(MANIP);
 }
 
 const TONE = ["bg-danger", "bg-warn-bar", "bg-info", "bg-ok"];
@@ -68,7 +68,7 @@ export default function CasesPage() {
                   <tr key={r.investigation_id} className="cursor-pointer border-b border-line last:border-0 hover:bg-brand-soft/40"
                     // the whole row opens the case, like a house on the map; the headline link stays for the keyboard
                     onClick={(e) => { if (!(e.target as HTMLElement).closest("a")) router.push(`/steg/case/?id=${encodeURIComponent(r.investigation_id)}`); }}>
-                    <td className="whitespace-nowrap py-3 pl-5 pr-4"><span className="flex items-center gap-2"><span aria-hidden className={cx("h-2 w-2 rounded-full", TONE[urgency(r)])} />{URGENCY[urgency(r)].name === "Data problems being checked" ? "Being checked" : URGENCY[urgency(r)].name.replace(/s$/, "")}</span></td>
+                    <td className="whitespace-nowrap py-3 pl-5 pr-4"><span className="flex items-center gap-2"><span aria-hidden className={cx("h-2 w-2 rounded-full", TONE[urgency(r)])} />{URGENCY[urgency(r)].name === "Being checked" ? "Being checked" : URGENCY[urgency(r)].name.replace(/s$/, "")}</span></td>
                     <td className="whitespace-nowrap px-4 py-3 font-medium">{who(r)}</td>
                     <td className="px-4 py-3"><Link className="hover:text-brand hover:underline" href={`/steg/case/?id=${encodeURIComponent(r.investigation_id)}`}>{headline(r)}</Link></td>
                     <td className="px-4 py-3"><KindChip kind={familyOf(r)} /></td>

@@ -73,7 +73,7 @@ export function Async<T>({ q, what, children }: { q: UseQueryResult<T, Error>; w
   return <>{children(q.data)}</>;
 }
 
-/** The detector's confidence with the "I don't know below 55 %" tick. */
+/** The detector's confidence with the "unsure below 55 %" tick (the investigation then gives the result). */
 export function ConfidenceBar({ value, tone }: { value: number | null; tone?: Tone }) {
   const v = value == null ? 0 : Math.max(0, Math.min(1, value));
   const low = value != null && value < ABSTAIN_BELOW;
@@ -81,11 +81,11 @@ export function ConfidenceBar({ value, tone }: { value: number | null; tone?: To
   return (
     <div>
       <div className="relative h-2.5 rounded-full bg-slate-100" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(v * 100)}
-        aria-label={`Confidence ${Math.round(v * 100)} percent; below ${Math.round(ABSTAIN_BELOW * 100)} percent the AI says it does not know`}>
+        aria-label={`Confidence ${Math.round(v * 100)} percent; below ${Math.round(ABSTAIN_BELOW * 100)} percent the detector alone is unsure and the investigation decides`}>
         <div className={cx("h-full rounded-full transition-[width] duration-700", fill)} style={{ width: `${v * 100}%` }} />
         <span aria-hidden className="absolute -top-1 h-[18px] w-0.5 rounded bg-ink/70" style={{ left: `${ABSTAIN_BELOW * 100}%` }} />
       </div>
-      <p className="mt-1.5 text-[11.5px] text-muted" style={{ marginLeft: `calc(${ABSTAIN_BELOW * 100}% - 52px)` }}>&ldquo;I don&rsquo;t know&rdquo; below {Math.round(ABSTAIN_BELOW * 100)} %</p>
+      <p className="mt-1.5 text-[11.5px] text-muted" style={{ marginLeft: `calc(${ABSTAIN_BELOW * 100}% - 52px)` }}>detector unsure below {Math.round(ABSTAIN_BELOW * 100)} %</p>
     </div>
   );
 }

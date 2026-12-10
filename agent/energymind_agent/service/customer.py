@@ -194,7 +194,7 @@ def build_router(engine, store, audit, settings, ports, scope, clock, identity, 
         return {"id": row["investigation_id"], "incident_id": row["incident_id"], "at": row["start"] or row["updated_at"],
                 "audience": row["audience"], "status": "closed" if row["state"] in FINISHED else "open",
                 "title": w["title"], "what_happened": w["what_happened"],
-                "kind": ccfg["verdict_words"].get(row["label"]), "reply": reply}
+                "kind": row["result"], "reply": reply}
 
     def my_rows(house: str) -> list[dict]:
         return [x for x in incident_rows(engine, store, pcfg) if house == x["node"] or house in (x["nodes"] or [])]

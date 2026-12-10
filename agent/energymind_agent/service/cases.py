@@ -42,6 +42,20 @@ def model_check(st: dict) -> dict | None:
     return {"suspect": suspect, "check": lead.check if lead else None, "result": result}
 
 
+_WORKING = {"evidence_received", "investigating", "retrieving", "proposing", "policy_evaluated"}
+_RESULT = {"grid": "real", "asset": "real", "measurement": "data", "benign": "normal", "model": "normal"}
+
+
+def result_of(state: str, supported: list[str]) -> str:
+    """What the investigation concluded, said once for every screen: pending while the agent works; the family of the
+    causes it supports (real, data, normal); 'check' when nothing is settled or the causes point two ways (an on-site
+    check decides, never a guess)."""
+    if state in _WORKING:
+        return "pending"
+    found = {_RESULT.get(c.HYPOTHESIS_FAMILY.get(k.split(":")[0], ""), "") for k in supported} - {""}
+    return found.pop() if len(found) == 1 else "check"
+
+
 def incident_rows(engine, store, pcfg: dict) -> list[dict]:
     rows = []
     for thread, status, deadline in store.list_investigations(ALL_STATES):
@@ -66,7 +80,7 @@ def incident_rows(engine, store, pcfg: dict) -> list[dict]:
             "generator": p.explanation.generator if p else None,
             "pending": len(res.pending_approval_action_hashes), "checks_used": res.checks_used,
             "llm_calls": res.llm_calls_used, "updated_at": res.updated_at.isoformat(),
-            "causes": causes, "audience": audience_of(causes.get("supported", []), pcfg["audience"]),
+            "causes": causes, "result": result_of(res.state, causes.get("supported", [])), "audience": audience_of(causes.get("supported", []), pcfg["audience"]),
             "laws": st.get("law_screen") or {}, "footprint": st.get("footprint"), "model_check": model_check(st)})
     rows.sort(key=lambda x: x["updated_at"], reverse=True)
     return rows

@@ -54,7 +54,6 @@ customer:
       load_shift: "{share_pct} % of what you used in the last {hours} hours was between {from_h}:00 and {to_h}:00, when the whole neighbourhood draws most. Running the washing machine or the water heater earlier in the day or later at night eases the network and can lower your bill."
       pv_self_use: "Your solar panels produced {pv_kwh} kWh in the last {hours} hours and {export_kwh} kWh of it left your home unused ({used_pct} % was used at home). Moving flexible uses to the sunny hours keeps more of it for you."
       battery: "Your battery charge moved only {swing_pct} points in the last {hours} hours. Letting it fill from the sun and serve the evening would use your own solar energy when it is worth most."
-  verdict_words: {physical_event: real_event, measurement_problem: data_problem, unresolved: unknown, normal: normal}
   plain:
     # keyed by the cause family the agent supports; `outage` has its own words
     by_family:

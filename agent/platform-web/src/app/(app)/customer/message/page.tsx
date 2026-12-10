@@ -6,16 +6,17 @@ import TimeChart from "@/components/TimeChart";
 import { Async, Btn, Card, CardHead, Chip, ConfidenceBar, Crumbs, Loading, Unavailable, cx } from "@/components/ui";
 import { post, why } from "@/lib/api";
 import type { MsgDetail, Series } from "@/lib/customer";
-import { KIND_TEXT, type Kind } from "@/lib/domain";
+import { RESULT_TEXT, type Result } from "@/lib/domain";
 import { useGet } from "@/lib/hooks";
 import { causeName, cap, LABELS, pct } from "@/lib/words";
 
-const KIND_WORDS: Record<Kind, string> = {
-  real: "Something really happened on the network. STEG decides what to do.",
-  data: "Your supply is fine: a measurement was wrong. Nothing changes for you.",
-  unknown: "The system could not tell yet, so it asked a person to decide.",
+const KIND_WORDS: Record<Result, string> = {
+  real: "The investigation found something really happened on the network. STEG decides what to do.",
+  data: "Your supply is fine: the investigation found a measurement was wrong. Nothing changes for you.",
+  normal: "The investigation found normal use: nothing is wrong.",
+  check: "The checks did not settle it, so a technician checks on site.",
+  pending: "The AI agent is investigating now; its result appears here.",
 };
-const KIND_OF: Record<string, Kind> = { real_event: "real", data_problem: "data", unknown: "unknown" };
 
 function Agree({ m, id }: { m: MsgDetail; id: string }) {
   const qc = useQueryClient();
@@ -86,7 +87,7 @@ function View({ id }: { id: string }) {
   const lines = useMemo(() => (ser.data?.main_kw ? [{ label: "Power", values: ser.data.main_kw, color: "#1d5fd1", fill: true }] : []), [ser.data]);
   return (
     <Async q={q} what="this message">{(m) => {
-      const kind = m.kind ? KIND_OF[m.kind] : undefined;
+      const kind: Result | undefined = m.kind ?? undefined;
       return (
         <>
           <Crumbs items={[{ href: "/customer/", label: "My home" }, { href: "/customer/messages/", label: "Alerts" }, { label: "Alert" }]} />
@@ -95,9 +96,9 @@ function View({ id }: { id: string }) {
               <h1 className="text-[26px] font-semibold leading-tight tracking-tight">{m.title}</h1>
               <p className="mt-4 text-[15px] leading-[1.7]">{m.what_happened}</p>
               <div className="mt-5 grid grid-cols-3 gap-3" role="group" aria-label="What this is">
-                {(["real", "data", "unknown"] as Kind[]).map((k) => (
+                {(["real", "data", kind && ["normal", "check", "pending"].includes(kind) ? kind : "check"] as Result[]).map((k) => (
                   <div key={k} aria-current={k === kind ? "true" : undefined} className={cx("rounded-xl border px-4 py-3", k === kind ? (k === "real" ? "border-danger bg-danger-soft/60" : k === "data" ? "border-info bg-info-soft/70" : "border-warn-bar bg-warn-soft/70") : "border-line bg-slate-50 opacity-55")}>
-                    <p className="text-[14px] font-semibold">{KIND_TEXT[k].title}</p>
+                    <p className="text-[14px] font-semibold">{RESULT_TEXT[k].title}</p>
                   </div>
                 ))}
               </div>
