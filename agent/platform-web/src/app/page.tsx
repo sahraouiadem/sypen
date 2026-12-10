@@ -80,7 +80,6 @@ export default function SignIn() {
           {err && <p id="keyErr" role="alert" className="mt-3 rounded-lg bg-danger-soft px-3 py-2 text-[13px] text-danger">{err}</p>}
           <Btn variant="primary" className="mt-5 w-full py-2.5" disabled={busy || !key.trim()}>{busy ? "Checking" : "Open my space"}</Btn>
           <p className="mt-4 text-[12px] leading-relaxed text-muted">The key stays in this browser tab only and is sent to the agent service with every request.</p>
-          <p className="mt-3 rounded-lg bg-brand-soft px-3 py-2 text-[12px] leading-relaxed text-navy">Jury demo: use the access keys handed over by the team.</p>
         </form>
       </section>
     </div>
