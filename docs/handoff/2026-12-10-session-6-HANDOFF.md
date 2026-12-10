@@ -157,3 +157,14 @@ rerun this session (last full run: 77 files pass, live Groq tests excluded).
 2. Optional: demo mode on a model with its own quota (e.g. `openai/gpt-oss-20b`), only if the user decides; the
    report states gpt-oss-120b.
 3. Push only when the user says so.
+
+## Part 4 (same day): the live platform works end to end
+
+- 4 more Groq keys from the user (first in `GROQ_API_KEYS`, `.env`): 19 keys; 4 fresh today, the 15 others refill
+  over 24 h.
+- Fixed a live bug (`02ced1b`): the stream mounted "now" at the event's end while it posted the house's most
+  confident window; when that window was not the last step, every case was born 900 s old and the policy
+  (`max_evidence_age_s` 900) denied all its actions ("unresolved"). The case now opens at the end of the window it
+  is sent (`_opened_at`, clock mode; the recorded-scenario mode is unchanged). Services suite passes.
+- Measured after the fix in demo mode: House 13 investigated in 75 s (8 LLM calls), waits for the operator's
+  approval; House 04 in 55 s (12 calls), closed by the agent alone. Anomalies come every few minutes of real time.
