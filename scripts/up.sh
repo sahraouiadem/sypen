@@ -40,6 +40,7 @@ else echo "2/6 Groq key: set in .env"; fi
 for name in NEO4J_PASSWORD POSTGRES_PASSWORD; do
   grep -qE "^$name=\s*$" .env && set_env "$name" "$("$py" -c 'import secrets;print(secrets.token_hex(10))')" && echo "   generated a local $name"
 done
+grep -qE "^POSTGRES_DSN=\s*$" .env && set_env POSTGRES_DSN "postgresql://energymind:$(sed -n "s/^POSTGRES_PASSWORD=//p" .env)@127.0.0.1:5432/energymind" || true
 
 if [ ! -f services/data/v4/house_inventory.csv ]; then
   echo "3/6 unpacking the dataset (first run only)"

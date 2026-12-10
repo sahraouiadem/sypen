@@ -46,6 +46,9 @@ try {
             Write-Host "   generated a local $name in .env"
         }
     }
+    if ($envText -match "(?m)^POSTGRES_DSN=\s*$" -and $envText -match "(?m)^POSTGRES_PASSWORD=(\S+)") {
+        Set-EnvValue "POSTGRES_DSN" "postgresql://energymind:$($Matches[1])@127.0.0.1:5432/energymind"
+    }
 
     $onDb = $Dataset -ne "v4"      # the testbed and an upload are both read from PostgreSQL as em_app
     if ($Dataset -like "upload:*") {      # fail before the long steps when the owner has not loaded it yet
