@@ -137,6 +137,9 @@ function Shap({ d }: { d: Detail }) {
   );
 }
 
+// cases written before 2026-12-10 carry this note after the detector's verdict; it is no longer said
+const OLD_VERDICT_NOTE = / \((copied, never recomputed|copiée, jamais recalculée|منسوخة، ولا يُعاد حسابها أبدًا)\)/g;
+
 export default function CaseView({ id }: { id: string }) {
   const me = useMe();
   const enc = encodeURIComponent(id);
@@ -167,7 +170,7 @@ export default function CaseView({ id }: { id: string }) {
               <div className="mt-5"><KindCards kind={row ? familyOf(row) : kind === "unknown" ? "check" : kind} /></div>
               <div className="mt-6 space-y-4">
                 <p className="text-[14.5px] leading-[1.7] text-ink/90">
-                  {p?.explanation?.text ?? (t.data?.agent_unavailable ? `The AI model was not available for this case (${t.data.agent_unavailable}), so no written reasoning. The detector's verdict and every check already run are kept below; the readings are flagged and an inspection is requested, the safe minimum, and a person decides.` : "The agent is investigating this case. Its explanation appears here once it has checked the grid.")}
+                  {p?.explanation?.text?.replace(OLD_VERDICT_NOTE, "") ?? (t.data?.agent_unavailable ? `The AI model was not available for this case (${t.data.agent_unavailable}), so no written reasoning. The detector's verdict and every check already run are kept below; the readings are flagged and an inspection is requested, the safe minimum, and a person decides.` : "The agent is investigating this case. Its explanation appears here once it has checked the grid.")}
                 </p>
                 {v.window?.detector?.types?.length ? <p className="text-[13px] text-muted">The detector flagged <b className="text-ink">{v.window.detector.types.map((x) => x.replaceAll("_", " ")).join(" and ")}</b> ({LABELS[v.label ?? ""] ?? v.label}).</p> : null}
                 {p?.weighed && <p className="rounded-lg bg-ok-soft/60 px-4 py-2.5 text-[13px]">Closed by the agent: {causeName(p.weighed.cause)} at {Math.round(p.weighed.p * 100)} % (threshold {Math.round(p.weighed.close_min * 100)} %, estimates from measured checks); only the reversible flag ran.</p>}

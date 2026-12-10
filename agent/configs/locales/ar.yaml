@@ -9,7 +9,7 @@ labels:
   unresolved: غير محسوم
   law_status: {verified: محقَّق, violated: مخالَف}
 template:
-  verdict: "حكم الكاشف: {label}، الثقة {conf} (منسوخة، ولا يُعاد حسابها أبدًا)."
+  verdict: "حكم الكاشف: {label}، الثقة {conf}."
   opened_physics: "فُتحت الحالة بسبب الفيزياء: {laws} مخالَفة (الدليل {eid})."
   opened_model_only: "فتحها الكاشف؛ لم يُخالَف أي قانون فيزيائي: مجرد اشتباه من النموذج، ويتحقق منه إنسان."
   verdict_unscored: "لا توجد درجة من الكاشف لهذه النافذة: لا ثقة معايَرة."

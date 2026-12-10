@@ -8,7 +8,7 @@ labels:
   unresolved: non résolu
   law_status: {verified: vérifiée, violated: violée}
 template:
-  verdict: "Verdict du détecteur : {label}, confiance {conf} (copiée, jamais recalculée)."
+  verdict: "Verdict du détecteur : {label}, confiance {conf}."
   opened_physics: "Ouvert par la physique : {laws} violée(s) (preuve {eid})."
   opened_model_only: "Ouvert par le détecteur ; aucune loi physique n'est violée : simple soupçon du modèle, une personne vérifie."
   verdict_unscored: "Aucun score du détecteur pour cette fenêtre : pas de confiance calibrée."

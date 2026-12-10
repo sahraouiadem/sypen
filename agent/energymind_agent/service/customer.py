@@ -39,6 +39,9 @@ class EquipmentIn(BaseModel):
     hours_per_day: float = Field(ge=0, le=24)
 
 
+# cases written before 2026-12-10 carry this note after the detector's verdict; it is no longer said
+_OLD_NOTE = re.compile(r" \((copied, never recomputed|copiée, jamais recalculée|منسوخة، ولا يُعاد حسابها أبدًا)\)")
+
 def plain_words(row: dict, plain: dict) -> dict:
     """The plain words of a case: by the cause the agent supports; a finished case with none is said to be finished
     (never 'still checking')."""
@@ -261,7 +264,7 @@ def build_router(engine, store, audit, settings, ports, scope, clock, identity, 
                 "confidence": row["confidence"], "who_decides": ccfg["who_decides"][who], "decided_by": who,
                 "ai_did": did, "state": row["state"],
                 "diagnosis": {"supported": kinds("supported"), "open": kinds("open"), "ruled_out": kinds("eliminated")},
-                "explanation": mask_homes(p.explanation.text, house, row["nodes"] or []) if p else None,
+                "explanation": mask_homes(_OLD_NOTE.sub("", p.explanation.text), house, row["nodes"] or []) if p else None,
                 "detected": {"label": row["label"], "suspect": (row.get("model_check") or {}).get("suspect")},
                 "checks_used": row["checks_used"], "with_neighbours": len(set(row["nodes"] or []) - {house})}
 
