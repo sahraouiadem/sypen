@@ -9,8 +9,8 @@
 # EM_INSPECTOR_DB_PASSWORD for the inspection service, the only reader of the truth) are generated into .env once.
 #
 # Needs Python 3.14 and Docker Desktop running. Asks for your Groq API key once (stored in .env, never printed).
-# First run: installs the packages, lays the v4 dataset out in services\data\v4 and learns this site's calibration
-# (about 10 minutes); later runs start in about a minute. Opens http://127.0.0.1:8000/platform when it is ready.
+# First run: installs the packages and unpacks services\data-v4.tar.xz (the v4 dataset and this site's learned calibration)
+# into services\data; later runs start in about a minute. -DatasetDir / -CleanDir rebuild both from the original folders. Opens http://127.0.0.1:8000/platform when it is ready.
 #
 # -Dataset upload:<slug>: your own readings (docs\report\bring-your-own-data.md), loaded first and by you, as the database
 # owner: python scripts\db\load_upload.py --id <slug> --csv-dir <folder>. This script then serves that schema on the SAME
@@ -58,6 +58,12 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "generating the testbed database passwords failed (see above)" }
     }
 
+    # the dataset ships with the repository (services\data-v4.tar.xz, with the calibration learned on it)
+    if (-not (Test-Path "services\data\v4\house_inventory.csv") -and -not $DatasetDir -and (Test-Path "services\data-v4.tar.xz")) {
+        Write-Host "3/6 unpacking the dataset (first run only)"
+        & $py -m tarfile -e services\data-v4.tar.xz services\data
+        if ($LASTEXITCODE -ne 0) { throw "unpacking services\data-v4.tar.xz failed (see above)" }
+    }
     # the dataset (git-ignored): laid out once from the teammate's v4 folders (dtstfinal\data and Cleandt)
     if (-not (Test-Path "services\data\v4\house_inventory.csv")) {
         if (-not $DatasetDir) { $DatasetDir = Read-Host "3/6 path to the v4 data folder (dtstfinal\data)" }

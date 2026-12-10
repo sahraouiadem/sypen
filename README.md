@@ -1,4 +1,4 @@
-# EnergyMind Tunisia: the trust layer (TSYP14 Phase 2)
+# SYPEN (EnergyMind Tunisia): the trust layer (TSYP14 Phase 2)
 
 An AI that stands between a smart-metered low-voltage feeder and any automated action on it. **Our detector** flags a
 reading from the raw meter data; an **LLM agent** (Groq, `openai/gpt-oss-120b`) investigates it by choosing tools over
@@ -8,14 +8,23 @@ audit log.
 
 ## Start it
 
+You need **Windows with [Python 3.14](https://www.python.org/downloads/), [Docker Desktop](https://www.docker.com/products/docker-desktop/)
+(running) and git**, about 5 GB of disk, and a free Groq API key (https://console.groq.com/keys).
+
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\up.ps1 -DatasetDir C:\path\to\dtstfinal\data -CleanDir C:\path\to\Cleandt\_baseline_measured_with_battery
+git clone https://github.com/sahraouiadem/sypen.git
+cd sypen
+powershell -ExecutionPolicy Bypass -File scripts\up.ps1
 ```
 
-Needs Python 3.14 and Docker Desktop. It asks once for your Groq API key (https://console.groq.com/keys; stored in
-`.env`, never printed), installs the packages, sets up the dataset, learns this site's calibration (about 10 minutes,
-first run only), starts the stores and the platform, and opens **http://127.0.0.1:8000/platform**. Sign in with the
-`OPERATOR_KEY` line of `agent/.stack.env`.
+(Linux / macOS: `scripts/up.sh`.) The first run installs the packages, unpacks the dataset that ships with the repository
+(`services/data-v4.tar.xz`, with the calibration learned on it), asks once for your Groq key (stored in `.env`, never
+printed; press Enter to run without the model), starts the databases and every service, and opens
+**http://127.0.0.1:8000/platform**. Later runs start in about a minute; Ctrl+C stops it. `scripts\demo.ps1` is the same
+platform with a faster clock, for a demo.
+
+**Sign in** with a key from `agent/.stack.env` (generated on your machine the first time): `OPERATOR_KEY` (STEG operator),
+`CUSTOMER_KEY_1` to `_3` (clients: House 01, House 02 with solar and battery, House 03), `TECH_MANAGER_KEY` (technical manager).
 
 More model capacity: list several Groq keys in `.env` as `GROQ_API_KEYS=key1,key2,...` (one per account you are
 allowed to pool). The agent gives each call to a key with budget left; a key Groq reports as spent rests until its
@@ -90,8 +99,8 @@ test blocks: cases that are real 42 % -> 67 %, faults caught 82 -> 79 of 85 (`se
 
 The dataset (v4: 13 houses of a SimBench rural feeder adapted to Tunisia, 2018 at 15 minutes, 544 injected faults and
 454 hard negatives, i.e. normal events made to look like faults, a second meter on every house and a roof sensor on
-the PV houses, train/validation/test by 14-day blocks) is git-ignored; `scripts/up.ps1` lays it out in
-`services/data/v4` (`energymind_services.data.v4_setup`). The clean view the calibration learns on takes the clean
+the PV houses, train/validation/test by 14-day blocks) ships as `services/data-v4.tar.xz`; `scripts/up.ps1` unpacks it
+into `services/data/v4` (built by `energymind_services.data.v4_setup`). The clean view the calibration learns on takes the clean
 folder's 9 grid-only houses; its 4 PV houses come from another simulation (up to 14 kW of PV on a 5 kWp roof), so
 those houses and the transformer use v4's measured series and calibration never samples the spans their injected
 events touch. v3 stays loadable (`dataset_v3.yaml`, its own detector).

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # EnergyMind: start the whole platform in one step (Linux / macOS).
-#   scripts/up.sh [--dataset v4|testbed|upload:<slug>] [path/to/energymind_v3_dataset]
+#   scripts/up.sh [--dataset v4|testbed|upload:<slug>]
+# The v4 dataset and its calibration ship with the repository (services/data-v4.tar.xz), unpacked on the first run.
 #
 # --dataset testbed (or EM_DATASET=testbed): the jury testbed (easy / medium / hard houses from v4's test blocks) in the
 # Docker PostgreSQL. It needs the v4 dataset laid out in services/data/v4 (python -m energymind_services.data.v4_setup),
@@ -11,7 +12,7 @@
 # owner (python scripts/db/load_upload.py --id <slug> --csv-dir <folder>); served on the testbed's site and calibration.
 # Needs Python 3.14 and Docker running. Asks for your Groq API key once (stored in .env, never printed).
 set -euo pipefail
-dataset_name="${EM_DATASET:-v3}"
+dataset_name="${EM_DATASET:-v4}"
 if [ "${1:-}" = "--dataset" ]; then dataset_name="${2:?--dataset needs v4, testbed or upload:<slug>}"; shift 2; fi
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
@@ -40,6 +41,10 @@ for name in NEO4J_PASSWORD POSTGRES_PASSWORD; do
   grep -qE "^$name=\s*$" .env && set_env "$name" "$("$py" -c 'import secrets;print(secrets.token_hex(10))')" && echo "   generated a local $name"
 done
 
+if [ ! -f services/data/v4/house_inventory.csv ]; then
+  echo "3/6 unpacking the dataset (first run only)"
+  mkdir -p services/data && "$py" -m tarfile -e services/data-v4.tar.xz services/data
+fi
 if [ "$dataset_name" = "testbed" ] || [ "${dataset_name#upload:}" != "$dataset_name" ]; then
   (cd services && "$py" -m energymind_services.data.datasets "$dataset_name" >/dev/null) || exit 1   # an upload must be loaded first
   "$py" scripts/db/load_testbed.py --ensure-passwords
@@ -66,22 +71,11 @@ if [ "$dataset_name" = "testbed" ] || [ "${dataset_name#upload:}" != "$dataset_n
   exec "$py" agent/scripts/run_stack.py --platform
 fi
 
-if [ ! -f services/data/v3/house_inventory.csv ]; then
-  dataset="${1:-${EM_V3_DATASET:-}}"
-  [ -n "$dataset" ] || read -r -p "3/6 path to the energymind_v3_dataset folder: " dataset
-  (cd services && "$py" -m energymind_services.data.v3_setup --from "$dataset")
-else echo "3/6 dataset: in services/data/v3"; fi
-
-if [ ! -f services/data/work/calibration-v3/laws.json ]; then
-  echo "4/6 learning this site's calibration on clean data (about 10 minutes, once)"
-  (cd services && EMS_DATASET_CONFIG=configs/dataset_v3_clean.yaml "$py" -m energymind_services.lawdata.calibrate \
-     --from 2018-01-01T00:00+01:00 --to 2018-08-07T00:00+01:00 --out data/work/calibration-v3/laws.json \
-   && EMS_DATASET_CONFIG=configs/dataset_v3_clean.yaml "$py" -m energymind_services.feeder.calibrate)
-else echo "4/6 calibration: learned"; fi
-
+echo "3/6 dataset: in services/data/v4"; echo "4/6 calibration: learned"
 echo "5/6 starting Neo4j, Qdrant and PostgreSQL"
 docker compose --env-file .env up -d
 for _ in $(seq 1 60); do docker compose --env-file .env exec -T postgres pg_isready -U energymind >/dev/null 2>&1 && break; sleep 2; done
 "$py" scripts/db/vault_setup.py   # the vault's own database role (em_vault): password generated into .env, schema installed as the owner
+export EM_STACK_DATASET_CONFIG="$(cd services && "$py" -m energymind_services.data.datasets "$dataset_name")"
 echo "6/6 starting the platform: http://127.0.0.1:8000/platform (sign in with OPERATOR_KEY from agent/.stack.env)"
 "$py" agent/scripts/run_stack.py --platform
