@@ -613,3 +613,14 @@ def test_a_finished_case_is_read_once_for_the_case_lists(with_case, monkeypatch)
     monkeypatch.setattr(app.state.engine, "resource", lambda t: (read.append(t), real(t))[1])
     assert with_case.get("/v1/platform/incidents", headers=OPR).json() == rows
     assert not finished & set(read)
+
+
+def test_an_action_a_person_approved_is_not_told_to_the_client_as_the_ais_own(with_case, monkeypatch):
+    app = with_case.app
+    mid = with_case.get("/v1/customer/messages", headers=ME).json()["messages"][0]["id"]
+    alone, approved = [a.action_hash for a in app.state.engine.resource(mid).proposal.proposed_actions][:2]
+    real = app.state.engine.snapshot
+    monkeypatch.setattr(app.state.engine, "snapshot", lambda t: {**(real(t) or {}), "executed": {alone: {}, approved: {}}})
+    app.state.audit.append({"type": "action_approved", "incident_id": "x", "action_hash": approved})
+    d = with_case.get(f"/v1/customer/messages/{mid}", headers=ME).json()
+    assert len(d["ai_did"]) == 1 and len(d["person_did"]) == 1

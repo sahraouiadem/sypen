@@ -27,7 +27,7 @@ export type Msg = {
   kind: "real" | "data" | "normal" | "check" | "pending" | null; reply: Reply | null;
 };
 export type MsgDetail = Msg & {
-  what_to_do: string; confidence: number | null; who_decides: string; decided_by: "person" | "ai" | "none"; ai_did: string[];
+  what_to_do: string; confidence: number | null; who_decides: string; decided_by: "person" | "ai" | "none"; ai_did: string[]; person_did: string[];
   state: string; diagnosis: { supported: string[]; open: string[]; ruled_out: string[] }; explanation: string | null;
   detected: { label: string | null; suspect: string | null }; checks_used: number | null; with_neighbours: number;
 };

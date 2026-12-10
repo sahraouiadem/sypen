@@ -74,8 +74,9 @@ export function Checked({ d }: { d: Detail }) {
 
 export function Who({ d, a }: { d: Detail; a?: Actions }) {
   const p = d.resource.proposal;
-  const executed = new Set(d.executed);
-  const alone = (p?.proposed_actions ?? []).filter((x) => executed.has(x.action_hash));
+  const executed = new Set(d.executed), approved = new Set(d.approved);
+  const alone = (p?.proposed_actions ?? []).filter((x) => executed.has(x.action_hash) && !approved.has(x.action_hash));
+  const byPerson = (p?.proposed_actions ?? []).filter((x) => executed.has(x.action_hash) && approved.has(x.action_hash));
   const waits = (a?.ranked ?? []).filter((r) => r.state === "awaiting_approval");
   return (
     <Card>
@@ -88,6 +89,7 @@ export function Who({ d, a }: { d: Detail; a?: Actions }) {
           </div>
         ))}
         {!alone.length && <p className="text-[13px] text-muted">{p ? "The AI has applied nothing on its own on this case." : "The agent has not proposed yet."}</p>}
+        {byPerson.map((x) => <p key={x.action_hash} className="flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 px-4 py-3 text-[14px] font-semibold">{actionName(x.action)} <Chip tone="brand">approved by a person</Chip></p>)}
         {waits.map((r) => (
           <div key={r.action_hash} className="rounded-lg border border-warn-bar/40 bg-warn-soft/50 px-4 py-3">
             <p className="flex flex-wrap items-center gap-2 text-[14px] font-semibold">{actionName(r.action)} <Chip tone="warn">A person decides</Chip></p>

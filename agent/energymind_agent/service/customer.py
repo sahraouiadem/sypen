@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 import energymind_contracts as c
 
 from .cases import incident_rows
+from .scorecard import decisions_of
 from .series import house_series
 
 FINISHED = ("closed", "failed", "superseded", "rejected_input")
@@ -255,14 +256,15 @@ def build_router(engine, store, audit, settings, ports, scope, clock, identity, 
         res = engine.resource(message_id)
         executed = set((st.get("executed") or {}).keys())
         who = "person" if row["pending"] else "ai" if executed else "none"
-        did = [str(getattr(a.action, "value", a.action)).replace("_", " ") for a in
-               (res.proposal.proposed_actions if res.proposal else []) if a.action_hash in executed]
+        approved = decisions_of(audit.read())["approved"]           # what a person approved is never told as the AI's own
+        done = [(a.action_hash in approved, str(getattr(a.action, "value", a.action)).replace("_", " ")) for a in
+                (res.proposal.proposed_actions if res.proposal else []) if a.action_hash in executed]
         p = res.proposal
         hyps = list(p.hypotheses) if p else []
         kinds = lambda status: list(dict.fromkeys(str(getattr(h.kind, "value", h.kind)) for h in hyps if h.status == status))  # noqa: E731
         return {**message(row, reply_of(row["incident_id"], house)), "what_to_do": words(row)["what_to_do"],
                 "confidence": row["confidence"], "who_decides": ccfg["who_decides"][who], "decided_by": who,
-                "ai_did": did, "state": row["state"],
+                "ai_did": [x for person, x in done if not person], "person_did": [x for person, x in done if person], "state": row["state"],
                 "diagnosis": {"supported": kinds("supported"), "open": kinds("open"), "ruled_out": kinds("eliminated")},
                 "explanation": mask_homes(_OLD_NOTE.sub("", p.explanation.text), house, row["nodes"] or []) if p else None,
                 "detected": {"label": row["label"], "suspect": (row.get("model_check") or {}).get("suspect")},

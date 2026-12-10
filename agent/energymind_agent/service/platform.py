@@ -226,13 +226,15 @@ def build_router(engine, store, audit, settings, require, ports, cfg_path: str |
 
     @r.get("/v1/platform/incidents/{investigation_id}", dependencies=see)
     def incident(investigation_id: str):
+        from .scorecard import decisions_of
         d = investigation_detail(engine, investigation_id)
         iid = d["resource"]["incident_id"]
-        trace = [{k: v for k, v in e.items() if k not in _HIDDEN} for e in audit.read() if e.get("incident_id") == iid]
+        rows = list(audit.read())
+        trace = [{k: v for k, v in e.items() if k not in _HIDDEN} for e in rows if e.get("incident_id") == iid]
         kinds = sorted({h["kind"] for h in (d["resource"].get("proposal") or {}).get("hypotheses", [])
                         if h.get("status") == "supported"})
         replies = store.customer_replies(iid)           # the customer's answer, as the operator sees it on the case
-        return {**d, "trace": last_version(trace), "audience": audience_of(kinds, pcfg["audience"]),
+        return {**d, "trace": last_version(trace), "approved": list(decisions_of(rows)["approved"]), "audience": audience_of(kinds, pcfg["audience"]),
                 "model_check": model_check(engine.snapshot(investigation_id) or {}),
                 "customer_reply": replies[-1] if replies else None, "customer_replies": replies}
 
