@@ -28,7 +28,7 @@ function StatusChip({ r, side }: { r: Req; side: "steg" | "client" }) {
 }
 
 function Thread({ r, side }: { r: Req; side: "steg" | "client" }) {
-  const who = (m: Msg) => (m.author === "agent" ? "EnergyMind AI agent" : m.author === "steg" ? (side === "steg" ? "STEG (you)" : tr("STEG")) : side === "client" ? tr("You") : houseName(r.house));
+  const who = (m: Msg) => (m.author === "agent" ? "SYPEN AI agent" : m.author === "steg" ? (side === "steg" ? "STEG (you)" : tr("STEG")) : side === "client" ? tr("You") : houseName(r.house));
   return (
     <ol className="space-y-3 text-[13.5px]">
       {r.messages.map((m, i) => {

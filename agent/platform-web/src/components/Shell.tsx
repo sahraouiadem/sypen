@@ -67,7 +67,7 @@ function Bar({ space, name, role }: { space: Space; name: string; role: string }
   return (
     <header className="sticky top-0 z-40 bg-navy text-white shadow-[0_1px_0_rgb(255,255,255,0.06)]">
       <div className="mx-auto flex h-14 max-w-[1500px] items-center gap-6 px-6">
-        <Link href={SPACE_HOME[space]} className="shrink-0 text-white" aria-label="EnergyMind home"><Logo /></Link>
+        <Link href={SPACE_HOME[space]} className="shrink-0 text-white" aria-label="SYPEN home"><Logo /></Link>
         <span className="hidden border-l border-white/15 pl-6 text-[13px] text-white/70 xl:block">{space === "customer" ? tr(SPACE_NAME[space]) : SPACE_NAME[space]}</span>
         <nav aria-label="Main" className="flex h-full flex-1 items-stretch gap-1">
           {NAV[space].map((n) => (
@@ -124,7 +124,7 @@ export default function Shell({ children }: { children: ReactNode }) {
       {space === "customer" && me.role === "client" && <ConsentGate />}
       {space === "customer" && me.house && <Toast house={me.house} />}
       <footer className="mx-auto max-w-[1500px] px-6 pb-8 text-[12px] text-muted">
-        EnergyMind trust layer for a smart-metered neighbourhood. Simulated SimBench feeder adapted to Tunisia, injected anomalies: not field results.
+        SYPEN, the trust layer for a smart-metered neighbourhood. Simulated SimBench feeder adapted to Tunisia, injected anomalies: not field results.
       </footer>
     </div></LiveProvider>
   );

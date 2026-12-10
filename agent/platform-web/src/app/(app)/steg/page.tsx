@@ -100,8 +100,8 @@ export default function LivePage() {
           onOpen={(h) => router.push(`/steg/house/?h=${encodeURIComponent(h)}`)} height={600}
           region={region} onRegion={(g) => { stopIntro(); setRegion(g); }} />
         <div className="flex h-[600px] flex-col">
-          <AlertsColumn rows={rows} error={inc.error} loading={inc.isPending} className="min-h-0 flex-1" />
-          {earlier > 0 && <p className="mt-2 text-[12px] text-muted">This stream run only. Earlier runs&rsquo; cases are on the <Link className="text-brand hover:underline" href="/steg/cases/">Cases</Link> page.</p>}
+          <AlertsColumn rows={rows} handled={inc.data} error={inc.error} loading={inc.isPending} className="min-h-0 flex-1" />
+          {earlier > 0 && <p className="mt-2 text-[12px] text-muted">Open alerts: this stream run. Recently handled: the latest from every run. All cases are on the <Link className="text-brand hover:underline" href="/steg/cases/">Cases</Link> page.</p>}
         </div>
       </div>
 

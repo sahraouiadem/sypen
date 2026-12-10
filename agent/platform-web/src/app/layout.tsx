@@ -5,8 +5,8 @@ import "./globals.css";
 import Providers from "@/components/Providers";
 
 export const metadata: Metadata = {
-  title: "EnergyMind",
-  description: "EnergyMind: a trust layer for a smart-metered neighbourhood. STEG operator, technical manager and customer spaces.",
+  title: "SYPEN",
+  description: "SYPEN: a trust layer for a smart-metered neighbourhood. STEG operator, technical manager and customer spaces.",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

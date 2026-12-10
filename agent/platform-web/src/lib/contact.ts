@@ -47,7 +47,7 @@ export const maskPhone = (p: string) => (p.replace(/\D/g, "").length > 4 ? `${p.
 /** What would be delivered for one alert, on each channel the client chose. */
 export function deliveries(m: Msg, c: Contact) {
   const out: { channel: "sms" | "email"; to: string; subject?: string; text: string }[] = [];
-  if (c.sms && c.phone) out.push({ channel: "sms", to: maskPhone(c.phone), text: `STEG · EnergyMind: ${tr(m.title)}. ${tr("Details in your customer space.")}` });
+  if (c.sms && c.phone) out.push({ channel: "sms", to: maskPhone(c.phone), text: `STEG · SYPEN: ${tr(m.title)}. ${tr("Details in your customer space.")}` });
   if (c.mail && c.email) out.push({ channel: "email", to: c.email, subject: `[STEG] ${tr(m.title)}`, text: `${c.name ? `${tr("Hello")} ${c.name},\n\n` : ""}${tr(m.what_happened)}\n\n${tr("Open your customer space to see what the AI agent found and to answer.")}\n\nSTEG` });
   return out;
 }
